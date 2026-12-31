@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- The Stockfish runner writes `<out>.engine.json` and refuses mixed runs.
+  Results made by 0.4.0 have no sidecar and cannot be resumed.
+- `coverage` reports the moves removed by the cutoff.
+- `scripts/compare_multipv.py` and a MultiPV 5/8/10 measurement.
+
+Defaults and `.bin` output are unchanged.
+
 ## 0.4.0
 
 - `scripts/run_stockfish_todo.py`: evaluates the Stockfish queue into
