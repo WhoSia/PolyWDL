@@ -60,6 +60,7 @@ polywdl plan-doe evals.jsonl --profile tier-s --max-evals 200
 |---|---|
 | `--max-evals N` | stop after N positions were evaluated (`budget_exhausted` is then true) |
 | `--max-tasks N` | after the run, append up to N pending frontier positions (no eval record, or left by the budget) in priority order |
+| `--tasks FILE` | write those pending positions as task JSONL with their FEN (`key`, `fen`, `ply`, `r_dag`, `priority`); needs `--max-tasks`. Feed it to `plan_shards.py --keep-order` — see `docs/FRONTIER_TASKS_V0_9_3.md` |
 | `--depth 14|16|18`, `--b`, `--gamma`, `--c` | the `C`, `B`, `gamma^ply` and override terms above |
 | `--order doe|bfs` | priority queue or the BFS layer baseline |
 | `--profile NAME` | `tier-s`, `tier-m`, `tier-l` (rule + depth) or any `build-book` profile (`sharp`, `wide`, ...) |
