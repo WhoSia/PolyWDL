@@ -14,6 +14,7 @@
 //! * [`sha256`] — minimal SHA-256 for the deterministic build manifest.
 //! * [`doe`] — v0.9 drop-out expansion planner (priority heap, DAG reach merge, tiers).
 
+pub mod audit_check;
 pub mod audit_header;
 pub mod audit_sample;
 pub mod book;
