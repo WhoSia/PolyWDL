@@ -97,3 +97,59 @@ pub fn cmd_close(args: &[String]) -> Result<(), String> {
         fs::write(&path, closure_stats_json(&s)).map_err(|e| format!("{path}: {e}"))?;
         println!("json: {path}");
     }
+    Ok(())
+}
+
+/// `polywdl book-stats <BOOK.bin> [--json <OUT.json>]`
+pub fn cmd_book_stats(args: &[String]) -> Result<(), String> {
+    let mut book: Option<String> = None;
+    let mut json: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json = Some(crate::next_arg(args, &mut i)?.to_string()),
+            other if other.starts_with('-') => return Err(format!("unknown argument '{other}'")),
+            other => {
+                if book.is_some() {
+                    return Err("book-stats takes a single book path".to_string());
+                }
+                book = Some(other.to_string());
+            }
+        }
+        i += 1;
+    }
+    let book = book.ok_or("book-stats needs <BOOK.bin>")?;
+    let entries = load_book(&book)?;
+    let s = book_stats(&entries, None);
+    println!("{book}");
+    println!("{}", summary_line(&s));
+    println!(
+        "reachability: reachable_positions={} reachable_with_entries={} unreachable_positions={} \
+         transposition_edges={} illegal_moves={} max_depth={}",
+        s.reachable_positions,
+        s.reachable_with_entries,
+        s.unreachable_positions,
+        s.transposition_edges,
+        s.illegal_moves,
+        s.max_depth
+    );
+    println!(
+        "branching: mean={:.3} mean_ge2={:.3} max={} single_move={} ({:.2}%)",
+        s.branching_mean,
+        s.branching_mean_ge2,
+        s.max_branch,
+        s.single_move_positions,
+        s.single_move_pct
+    );
+    println!(
+        "entropy: mean_all={:.4} bits mean_branching={:.4} bits max={:.4} bits",
+        s.entropy_mean_all, s.entropy_mean_branching, s.entropy_max
+    );
+    println!("branching_histogram: {}", hist_text(&s.branching_histogram));
+    println!("depth_histogram: {}", hist_text(&s.depth_histogram));
+    if let Some(path) = json {
+        fs::write(&path, stats_json(&s)).map_err(|e| format!("{path}: {e}"))?;
+        println!("json: {path}");
+    }
+    Ok(())
+}
