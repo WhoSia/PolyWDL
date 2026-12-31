@@ -60,6 +60,36 @@ pub struct CutCounts {
     pub both: u32,
 }
 
+/// Pass-1 truncation reasons over the positions emitted in the book.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TruncationSummary {
+    pub positions_with_cutoff: usize,
+    pub delta_u_only: u64,
+    pub delta_cp_only: u64,
+    pub both: u64,
+    pub short_multipv_positions: usize,
+}
+
+/// Summarize the blunder-cutoff removals and the short MultiPV lines of the
+/// emitted book positions.
+pub fn summarize_truncation(nodes: &HashMap<u64, Node>, keys: &[u64]) -> TruncationSummary {
+    let mut s = TruncationSummary::default();
+    for key in keys {
+        let Some(node) = nodes.get(key) else { continue };
+        let c = node.cut;
+        s.delta_u_only += c.delta_u_only as u64;
+        s.delta_cp_only += c.delta_cp_only as u64;
+        s.both += c.both as u64;
+        if c.delta_u_only + c.delta_cp_only + c.both > 0 {
+            s.positions_with_cutoff += 1;
+        }
+        if node.search.short_of_lines {
+            s.short_multipv_positions += 1;
+        }
+    }
+    s
+}
+
 /// Configuration of a `build-book` run. `Default` is the confirmed v0.2
 /// production build: tau 1.0, cutoff Δu 5.0 AND Δcp 150, beta 0.0,
 /// MultiPV 5, max_ply 30, quant sum 65,000, no pass-1 filter.
