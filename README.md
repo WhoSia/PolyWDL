@@ -211,6 +211,11 @@ polywdl coverage a.tsv --db eval.jsonl --book book.bin -o coverage.jsonl
 See [docs/RUNNER_AND_COVERAGE_V0_4.md](docs/RUNNER_AND_COVERAGE_V0_4.md) and
 the [MultiPV comparison](docs/MULTIPV_COMPARISON.md).
 
+## v0.6: compute grid (design and tools, not running)
+
+No shards are published and there are no contributors yet. See
+[docs/CONTRIBUTING_COMPUTE.md](docs/CONTRIBUTING_COMPUTE.md).
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
