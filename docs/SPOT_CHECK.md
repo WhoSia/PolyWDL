@@ -51,9 +51,39 @@ Counts are in `sources.spot_check`.
   not targeted poisoning.
 - Ordering. The tool cannot see whether the commit was public before the seed
   was chosen; the maintainer's git history has to show it.
-- Files under `grid/spot_checks/` and `grid/verified/` are trusted. Reject any
-  pull request that touches them.
-- One failed shard does not mark the contributor's other shards.
+- Files under `grid/spot_checks/`, `grid/verified/` and `grid/failed/` are
+  trusted. Reject any pull request that touches them.
+- Without `--quarantine-contributor`, one failed shard does not mark the
+  contributor's other shards.
+
+## One failure, all shards of that handle
+
+Since 0.9.2, `--quarantine-contributor` (off by default) leaves out every shard
+of a handle with a mismatch, in all `--shards` roots. A mismatch is one found
+in this build or recorded by `spot-check verify` in
+`grid/failed/<shard>.<handle>.json`, which stays when the plan files are deleted
+to hand the shard to someone else. Delete that file to lift a ban. Incomplete
+and inconclusive audits ban nobody. Handles compare without case, and each
+record must name the handle of its file.
+
+A handle is self-chosen: a forger can return under another one, or submit under
+someone else's to get it banned. Match it to the pull request's author.
+
+## If `--require-spot-check` becomes the default
+
+It is still opt-in. As the default it would mean:
+
+- A shard without a passed audit is not built. A grid with no audit at all
+  fails with `no verified record to build from`.
+- Each shard needs a commit, a reveal, a plan, a recheck and a verify. A shard
+  submitted without a commit cannot be planned until one is made; a commit
+  made afterwards by the submitter proves nothing about the order.
+- A recheck needs the submitter's binary, hash size and one thread. A Windows
+  submission rechecked with the Linux build is inconclusive, so it never
+  passes. Exact equality across platforms has not been measured.
+- The maintainer's engine time grows with the number of shards.
+- Scripts that call `build-book --shards` without audits stop working, and
+  there is no opt-out flag yet. Add one before switching.
 
 ## Measured
 
