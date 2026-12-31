@@ -29,6 +29,7 @@ pub mod san;
 pub mod sha256;
 pub mod shard_pv;
 pub mod shard_record;
+pub mod shard_select;
 pub mod sidecar;
 pub mod wdl;
 pub mod weighting;
