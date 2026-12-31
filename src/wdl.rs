@@ -177,6 +177,27 @@ mod tests {
     }
 
     #[test]
+    fn sf19_coefficients_match_official_uci_cpp() {
+        // official-stockfish/Stockfish tag sf_19, src/uci.cpp lines 546-547:
+        //   as = {-142.72052667, 372.35176398, -340.71073572, 415.23490212}
+        //   bs = {5.93832785, 15.61267078, -30.57816876, 69.63866711}
+        // with m = clamp(material, 17, 78) / 58 and P=1, N=3, B=3, R=5, Q=9.
+        // (sf_18, sf_17 and the ply-based sf_16 use different fits.)
+        assert_eq!(
+            SF19.as_,
+            [-142.72052667, 372.35176398, -340.71073572, 415.23490212]
+        );
+        assert_eq!(
+            SF19.bs,
+            [5.93832785, 15.61267078, -30.57816876, 69.63866711]
+        );
+        assert_eq!(WdlModel::Sf19.coeffs(), &SF19);
+        assert!(WdlModel::parse("sf_19").is_err());
+        assert_eq!(WdlModel::parse("19").unwrap(), WdlModel::Sf19);
+        assert_eq!(material_from_counts(16, 4, 4, 4, 2), 78);
+    }
+
+    #[test]
     fn material_is_clamped_to_17_78() {
         let m = WdlModel::Sf19;
         assert_eq!(m.ab(0), m.ab(17));
