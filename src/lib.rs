@@ -12,12 +12,14 @@
 //! * [`movegen`] — legal move generation, position transitions and legality.
 //! * [`build`] — v0.2 `build-book`: streaming pass 1 + BFS pass 2 + manifest.
 //! * [`sha256`] — minimal SHA-256 for the deterministic build manifest.
+//! * [`doe`] — v0.9 drop-out expansion planner (priority heap, DAG reach merge, tiers).
 
 pub mod book;
 pub mod book_stats;
 pub mod build;
 pub mod closure;
 pub mod coverage;
+pub mod doe;
 pub mod eval;
 pub mod fen;
 pub mod json;
