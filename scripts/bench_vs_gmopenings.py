@@ -266,3 +266,101 @@ def reach_metrics(by_key):
     }
 
 
+def probe_coverage(by_key, probes=PROBES):
+    """Book presence and move distribution at each fixed probe position."""
+    try:
+        import chess
+        import chess.polyglot
+    except ImportError:
+        return None, None
+    rows = []
+    hit = 0
+    for label, ucis in probes:
+        board = chess.Board()
+        ok = True
+        for uci in ucis:
+            mv = chess.Move.from_uci(uci)
+            if mv not in board.legal_moves:
+                ok = False
+                break
+            board.push(mv)
+        if not ok:
+            raise ValueError(f"probe line is illegal: {label}")
+        key = chess.polyglot.zobrist_hash(board)
+        group = by_key.get(key)
+        if not group:
+            rows.append({"probe": label, "plies": len(ucis), "in_book": False})
+            continue
+        hit += 1
+        total = sum(w for _, w in group)
+        top_raw, top_w = group[0]
+        rows.append({
+            "probe": label,
+            "plies": len(ucis),
+            "in_book": True,
+            "moves": len(group),
+            "top_move": audit.raw_to_uci(top_raw),
+            "top_san": board.san(audit.raw_to_move(board, top_raw)),
+            "top_pct": round(100.0 * top_w / total, 2),
+            "entropy_bits": round(entropy_bits([w for _, w in group]), 3),
+            "available": [audit.raw_to_uci(raw) for raw, _ in group],
+        })
+    summary = {
+        "probes": len(probes),
+        "in_book": hit,
+        "coverage_pct": round(100.0 * hit / len(probes), 1) if probes else 0.0,
+        "mean_moves_when_present": round(
+            sum(r["moves"] for r in rows if r["in_book"]) / hit, 2
+        ) if hit else 0.0,
+        "mean_top_pct_when_present": round(
+            sum(r["top_pct"] for r in rows if r["in_book"]) / hit, 2
+        ) if hit else 0.0,
+    }
+    return rows, summary
+
+
+def benchmark(path, probes=PROBES):
+    """All benchmark metrics for one book file."""
+    with open(path, "rb") as f:
+        data = f.read()
+    size_bytes = len(data)
+    sha256 = hashlib.sha256(data).hexdigest()
+    entries = list(audit.ENTRY.iter_unpack(data[: size_bytes - size_bytes % 16]))
+    report, by_key = audit.analyze(entries, size_bytes)
+    dist = distribution(entries)
+    reach = reach_metrics(by_key)
+    rows, probe_summary = probe_coverage(by_key, probes)
+    unique = report["unique_keys"]
+    out = {
+        "file": path,
+        "size_bytes": size_bytes,
+        "size_mb": round(size_bytes / 1_000_000, 3),
+        "sha256": sha256,
+        "entries": report["entries"],
+        "unique_keys": unique,
+        "structural_ok": audit.structural_ok(report),
+        "structural": {
+            "sorted_by_key_ascending": report["sorted_by_key_ascending"],
+            "non_contiguous_key_groups": report["non_contiguous_key_groups"],
+            "weight_zero": report["weight_zero"],
+            "learn_nonzero": report["learn_nonzero"],
+            "duplicate_key_move": report["duplicate_key_move"],
+            "within_key_weight_desc_violations": report["within_key_weight_desc_violations"],
+            "positions_sum_gt_65535": report["positions_sum_gt_65535"],
+        },
+        "distribution": dist,
+        "reachability": reach,
+        "probes": rows,
+        "probe_summary": probe_summary,
+        "root": audit.root_table(by_key),
+    }
+    if reach is not None:
+        out["density"] = {
+            "reachable_entries_per_mb": round(reach["reachable_entries"] / (size_bytes / 1e6), 1) if size_bytes else 0.0,
+            "reachable_keys_per_mb": round(reach["reachable_positions_with_entries"] / (size_bytes / 1e6), 1) if size_bytes else 0.0,
+            "entries_per_mb": round(report["entries"] / (size_bytes / 1e6), 1) if size_bytes else 0.0,
+            "reachable_bytes_share_pct": round(100.0 * reach["reachable_bytes"] / size_bytes, 2) if size_bytes else 0.0,
+        }
+    return out
+
+
