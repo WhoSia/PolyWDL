@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.3
+
+- `plan-doe --tasks <FILE>`: the pending frontier positions as task JSONL
+  (`key`, `fen`, `ply`, `r_dag`, `priority`), in priority order; needs
+  `--max-tasks N`. Evaluating only this frontier removes the 53.6%
+  unreachable evaluations measured on the 5,573-position server set
+  (`docs/FRONTIER_TASKS_V0_9_3.md`).
+- `plan_shards.py --keep-order` keeps the input order (frontier tasks) and
+  accepts queue rows without `eco`.
+- A test pins the official Windows sf_19.exe hash in `profiles/engine_pins.json`.
+
+Plain JSONL builds are unchanged.
+
 ## 0.9.2
 
 - `build-book --shards --quarantine-contributor`: one spot-check mismatch leaves
