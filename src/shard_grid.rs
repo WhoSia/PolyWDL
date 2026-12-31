@@ -1,6 +1,6 @@
 //! Verified submissions of one grid root, checked again before use.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::json::Json;
@@ -15,7 +15,9 @@ impl Grid {
         let r = object(&read(receipt)?)?;
         let id = text(&r, "shard_id")?;
         let name = text(&r, "submission")?;
-        let (file, task_hash) = self.tasks.get(id).ok_or("receipt for unknown shard")?;
+        if !self.tasks.contains_key(id) {
+            return Err("receipt for unknown shard".to_string());
+        }
         if receipt.file_stem().is_none_or(|s| s != id)
             || !name.starts_with(&format!("{id}."))
             || name.contains(['/', '\\'])
@@ -24,22 +26,24 @@ impl Grid {
         {
             return Err(format!("{id}: receipt is stale or malformed"));
         }
-        let task_text = read(&self.root.join("tasks/shards").join(file))?;
         let path = self.root.join("grid/submissions").join(name);
-        let body = read(&path)?;
-        if sha256_hex(task_text.as_bytes()) != *task_hash
-            || sha256_hex(body.as_bytes()) != text(&r, "sha256")?
-        {
+        if sha256_hex(read(&path)?.as_bytes()) != text(&r, "sha256")? {
             return Err(format!("{id}: file changed after verification"));
         }
-        let mut open = BTreeMap::new();
-        for line in task_text.lines() {
-            let task = object(line)?;
-            open.insert(
-                text(&task, "key")?.to_string(),
-                text(&task, "fen")?.to_string(),
-            );
+        let records = self.submission(id, name)?;
+        if int(&r, "records")? != records.len() as i64 {
+            return Err(format!("{id}: submission is incomplete"));
         }
+        Ok((path, records))
+    }
+
+    /// A complete submission of the shard, with or without a receipt.
+    pub fn submission(&self, id: &str, name: &str) -> Result<Vec<Record>, String> {
+        if !name.starts_with(&format!("{id}.")) || name.contains(['/', '\\']) {
+            return Err(format!("{id}: bad submission name"));
+        }
+        let open = self.tasks_of(id)?;
+        let body = read(&self.root.join("grid/submissions").join(name))?;
         let mut records = Vec::new();
         let mut seen = HashSet::new();
         for (number, line) in body.lines().enumerate() {
@@ -47,18 +51,19 @@ impl Grid {
             let record = Record::parse(line).map_err(fail)?;
             self.check(&record, id).map_err(fail)?;
             let task = open.get(&format!("{:016x}", record.key));
-            if task != Some(&record.fen) || !seen.insert(record.key) {
+            let fen = task.and_then(|t| text(t, "fen").ok());
+            if fen != Some(record.fen.as_str()) || !seen.insert(record.key) {
                 return Err(fail("not a task of this shard, or duplicated".to_string()));
             }
             records.push(record);
         }
-        if records.len() != open.len() || int(&r, "records")? != records.len() as i64 {
+        if records.len() != open.len() {
             return Err(format!("{id}: submission is incomplete"));
         }
-        Ok((path, records))
+        Ok(records)
     }
 
-    fn check(&self, r: &Record, shard_id: &str) -> Result<(), String> {
+    pub(crate) fn check(&self, r: &Record, shard_id: &str) -> Result<(), String> {
         let o = &r.object;
         if !r.pinned || text(o, "shard_id")? != shard_id {
             return Err("not a pinned_sf record of this shard".to_string());
