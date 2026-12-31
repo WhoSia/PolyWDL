@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Split a `polywdl seed-openings` queue into deterministic shards.
+"""Split a `polywdl seed-openings` queue (or a `plan-doe --tasks` frontier list)
+into deterministic shards.
 
-Order is (ECO, ply, key). A queue over 400 positions gives shards of 201-400;
-a smaller queue is a single shard. Standard library only.
+Order is (ECO, ply, key), or the input order with `--keep-order` (frontier
+tasks are already in priority order). A queue over 400 positions gives shards of
+201-400; a smaller queue is a single shard. Standard library only.
 """
 
 import argparse
@@ -15,29 +17,33 @@ import grid_common as grid
 MAX_SHARD = 400
 
 
-def split(rows):
+def split(rows, keep_order=False):
     keys = [row["key"] for row in rows]
     if len(set(keys)) != len(keys):
         raise SystemExit("duplicate keys in the seed queue")
-    ordered = sorted(rows, key=lambda r: (r["eco"], r["ply"], r["key"]))
+    if keep_order:
+        ordered = list(rows)
+    else:
+        ordered = sorted(rows, key=lambda r: (r.get("eco", ""), r["ply"], r["key"]))
     count = max(1, -(-len(ordered) // MAX_SHARD))
     cuts = [len(ordered) * i // count for i in range(count + 1)]
     return [ordered[a:b] for a, b in zip(cuts, cuts[1:])]
 
 
-def write(root, rows, engine, params):
+def write(root, rows, engine, params, keep_order=False):
     if os.path.exists(grid.manifest_path(root)):
         raise SystemExit("a manifest exists; shard ids must not be reassigned")
     os.makedirs(os.path.dirname(grid.manifest_path(root)), exist_ok=True)
     shards = []
-    for number, chunk in enumerate(split(rows), 1):
+    for number, chunk in enumerate(split(rows, keep_order), 1):
         shard = {"id": f"s{number:04d}", "file": f"s{number:04d}.jsonl", "count": len(chunk)}
         with open(grid.task_path(root, shard), "w", encoding="utf-8", newline="\n") as f:
             for row in chunk:
-                task = {k: row[k] for k in ("key", "fen", "eco", "ply")}
+                task = {k: row[k] for k in ("key", "fen", "ply")}
+                task["eco"] = row.get("eco", "")
                 f.write(json.dumps(task, separators=(",", ":")) + "\n")
         shard["sha256"] = grid.sha256_file(grid.task_path(root, shard))
-        shard["eco"] = [chunk[0]["eco"], chunk[-1]["eco"]]
+        shard["eco"] = [chunk[0].get("eco", ""), chunk[-1].get("eco", "")]
         shards.append(shard)
     manifest = {"schema": "polywdl.shards.v1", "engine": engine, "params": params,
                 "total_positions": len(rows), "shards": shards}
@@ -74,13 +80,15 @@ def main(argv=None):
     ap.add_argument("--engine-sha256", action="append",
                     help="accepted binary; repeat for each platform build")
     ap.add_argument("--engine-pins", help="per-platform pin file, instead of the three above")
+    ap.add_argument("--keep-order", action="store_true",
+                    help="keep the input order (plan-doe frontier tasks, no ECO sort)")
     ap.add_argument("--depth", type=int, required=True)
     ap.add_argument("--multipv", type=int, default=5)
     args = ap.parse_args(argv)
     engine = pinned_engine(ap, args)
     params = {"depth": args.depth, "multipv": args.multipv,
               "lichess_min_depth": 14, "lichess_min_mpv": 5}
-    manifest = write(args.root, grid.read_jsonl(args.queue), engine, params)
+    manifest = write(args.root, grid.read_jsonl(args.queue), engine, params, args.keep_order)
     print(f"shards={len(manifest['shards'])} positions={manifest['total_positions']} duplicates=0")
 
 
