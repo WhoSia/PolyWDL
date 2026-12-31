@@ -5,6 +5,7 @@
 
 mod cli_coverage;
 mod cli_openings;
+mod cli_shards;
 
 use std::collections::HashSet;
 use std::env;
@@ -38,6 +39,8 @@ USAGE:
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--max-ply 30] [--model sf19|sf171]
         [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
+    polywdl build-book --shards <ROOT>... -o <BOOK.bin> [--selected-out <FILE>]
+        [--source-mode pinned-only|pinned-plus-lichess-prior]
     polywdl seed-openings <ECO.tsv>... -o <QUEUE.jsonl> [--max-ply 30]
     polywdl plan-stockfish <ECO.tsv>... --db <EVAL.jsonl|-> -o <TODO.jsonl>
         [--reuse <REUSE.jsonl>] [--min-depth 14] [--multipv 5] [--max-ply 30]
@@ -489,6 +492,7 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let mut manifest: Option<String> = None;
     let mut cfg = BuildConfig::default();
     let mut sidecar = false;
+    let mut shard_args = cli_shards::ShardArgs::default();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -496,6 +500,7 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
             "--manifest" => manifest = Some(next_arg(args, &mut i)?.to_string()),
             "--sidecar" => sidecar = true,
             flag if parse_build_flag(&mut cfg, args, &mut i, flag)? => {}
+            flag if shard_args.flag(args, &mut i, flag)? => {}
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown argument '{other}'"))
             }
@@ -511,8 +516,12 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let output = output.ok_or("build-book needs -o <BOOK.bin>")?;
     cfg.validate()?;
     let manifest_path = manifest.unwrap_or_else(|| default_manifest_path(&output));
+    let shards = shard_args.load(input.as_deref())?; // before the output is created
+    let sources = shards.as_ref().map(|(s, mode)| (s.report.clone(), *mode));
     let input = input.unwrap_or_else(|| "-".to_string());
-    let reader: Box<dyn BufRead> = if input == "-" {
+    let reader: Box<dyn BufRead> = if let Some((s, _)) = shards {
+        Box::new(io::Cursor::new(s.jsonl))
+    } else if input == "-" {
         Box::new(BufReader::new(io::stdin()))
     } else {
         Box::new(BufReader::new(
@@ -521,10 +530,12 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     };
     let writer = BufWriter::new(File::create(&output).map_err(|e| format!("{output}: {e}"))?);
     let report = build_book_from_jsonl(reader, writer, &cfg)?;
-    write_manifest(Path::new(&manifest_path), &manifest_json(&report))?;
+    let manifest_text = cli_shards::with_sources(manifest_json(&report), sources.as_ref());
+    write_manifest(Path::new(&manifest_path), &manifest_text)?;
     if sidecar {
         let path = sidecar_path(&output);
-        std::fs::write(&path, sidecar_json(&report)).map_err(|e| format!("{path}: {e}"))?;
+        let text = cli_shards::with_sources(sidecar_json(&report), sources.as_ref());
+        std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
         println!("sidecar: {path}");
     }
     let w = &cfg.weight;
