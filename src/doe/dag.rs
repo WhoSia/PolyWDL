@@ -75,3 +75,80 @@ pub struct ReachDag {
 
 impl ReachDag {
     pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The frontier snapshot of `node` under `cfg`.
+    pub fn snapshot(node: &DagNode, cfg: &DoeConfig) -> FrontierItem {
+        FrontierItem {
+            priority: cfg.priority(node.r, node.ply),
+            ply: node.ply,
+            key: node.key,
+            version: node.version,
+        }
+    }
+
+    /// Insert the root (ply 0, reach 1.0) and return its frontier item.
+    pub fn insert_root(&mut self, key: u64, cfg: &DoeConfig) -> FrontierItem {
+        let node = DagNode {
+            key,
+            ply: 0,
+            r: 1.0,
+            version: 0,
+            status: NodeStatus::Frontier,
+            no_record: false,
+            edges: Vec::new(),
+        };
+        let item = Self::snapshot(&node, cfg);
+        self.nodes.insert(key, node);
+        self.counts.created_nodes += 1;
+        item
+    }
+
+    /// The current frontier item of a node, if it still waits for evaluation.
+    pub fn frontier_item(&self, key: u64, cfg: &DoeConfig) -> Option<FrontierItem> {
+        let node = self.nodes.get(&key)?;
+        (node.status == NodeStatus::Frontier).then(|| Self::snapshot(node, cfg))
+    }
+
+    /// True when `item` is still the node's current frontier snapshot.
+    pub fn is_current(&self, item: &FrontierItem) -> bool {
+        self.nodes
+            .get(&item.key)
+            .is_some_and(|n| n.status == NodeStatus::Frontier && n.version == item.version)
+    }
+
+    /// True when the position was already evaluated (the `evaluated_keys` cache).
+    pub fn is_evaluated(&self, key: u64) -> bool {
+        self.nodes
+            .get(&key)
+            .is_some_and(|n| n.status == NodeStatus::Expanded)
+    }
+
+    /// Mark a frontier node as evaluated with these kept-move edges.
+    pub fn mark_expanded(&mut self, key: u64, edges: Vec<ChildEdge>) {
+        if let Some(node) = self.nodes.get_mut(&key) {
+            node.status = NodeStatus::Expanded;
+            node.edges = edges;
+        }
+    }
+
+    /// Mark a frontier node as terminal (`no_record` or `ply >= max_ply`).
+    pub fn mark_leaf(&mut self, key: u64, no_record: bool) {
+        if let Some(node) = self.nodes.get_mut(&key) {
+            node.status = NodeStatus::Leaf;
+            node.no_record = no_record;
+        }
+    }
+
+    /// Add a direct edge contribution `delta` into `child_key` at `child_ply`
+    /// and merge it through the DAG (see the module docs).
+    pub fn add_edge(
+        &mut self,
+        child_key: u64,
+        child_ply: u32,
+        delta: f64,
+        heap: &mut DoeHeap,
+        cfg: &DoeConfig,
+    ) {
+        match self.nodes.get(&child_key).map(|n| n.ply) {
