@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1
+
+- `polywdl spot-check plan|verify`: commit-reveal, seeded ply-stratified draw
+  (1-2%) and re-evaluation of suspicious positions.
+- `build-book --shards` quarantines failing shards instead of stopping;
+  `--require-spot-check`; `sources.spot_check` and `sources.quarantined`.
+- `scripts/commit_submission.py` and `scripts/spot_recheck.py`.
+
+Plain JSONL builds are unchanged.
+
 ## 0.9.0
 
 - `polywdl plan-doe`: drop-out expansion priority queue over an eval JSONL
