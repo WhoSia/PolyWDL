@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::json::Json;
 use crate::json_fields::{int, object, text};
 use crate::sha256::sha256_hex;
+use crate::shard_ban::handle;
 use crate::shard_manifest::{read, Grid};
 use crate::shard_record::Record;
 
@@ -50,6 +51,9 @@ impl Grid {
             let fail = |e: String| format!("{name} line {}: {e}", number + 1);
             let record = Record::parse(line).map_err(fail)?;
             self.check(&record, id).map_err(fail)?;
+            if text(&record.object, "contributor").ok() != Some(handle(name)) {
+                return Err(fail("contributor differs from the file name".to_string()));
+            }
             let task = open.get(&format!("{:016x}", record.key));
             let fen = task.and_then(|t| text(t, "fen").ok());
             if fen != Some(record.fen.as_str()) || !seen.insert(record.key) {
