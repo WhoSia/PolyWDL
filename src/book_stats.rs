@@ -132,3 +132,64 @@ pub fn book_stats(entries: &[Entry], max_ply: Option<u32>) -> BookStats {
         depth_histogram,
     }
 }
+
+fn hist_json<K: std::fmt::Display>(hist: &[(K, usize)]) -> String {
+    let mut s = String::from("{");
+    for (i, (k, v)) in hist.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!("\"{k}\":{v}"));
+    }
+    s.push('}');
+    s
+}
+
+/// JSON document (one object) of the diagnostics.
+pub fn stats_json(s: &BookStats) -> String {
+    format!(
+        "{{\n  \"schema\": \"polywdl.bookstats.v1\",\n  \"positions\": {},\n  \"entries\": {},\n  \
+         \"max_branch\": {},\n  \"single_move_positions\": {},\n  \"single_move_pct\": {:.2},\n  \
+         \"branching_mean\": {:.4},\n  \"branching_mean_ge2\": {:.4},\n  \
+         \"branching_histogram\": {},\n  \"entropy_mean_all\": {:.4},\n  \
+         \"entropy_mean_branching\": {:.4},\n  \"entropy_max\": {:.4},\n  \
+         \"reachable_positions\": {},\n  \"reachable_with_entries\": {},\n  \
+         \"unreachable_positions\": {},\n  \"transposition_edges\": {},\n  \
+         \"illegal_moves\": {},\n  \"max_depth\": {},\n  \"depth_histogram\": {}\n}}\n",
+        s.positions,
+        s.entries,
+        s.max_branch,
+        s.single_move_positions,
+        s.single_move_pct,
+        s.branching_mean,
+        s.branching_mean_ge2,
+        hist_json(&s.branching_histogram),
+        s.entropy_mean_all,
+        s.entropy_mean_branching,
+        s.entropy_max,
+        s.reachable_positions,
+        s.reachable_with_entries,
+        s.unreachable_positions,
+        s.transposition_edges,
+        s.illegal_moves,
+        s.max_depth,
+        hist_json(&s.depth_histogram),
+    )
+}
+
+/// One-line summary printed by `build-book` and `book-stats`.
+pub fn summary_line(s: &BookStats) -> String {
+    format!(
+        "stats: positions={} entries={} reachable_with_entries={} unreachable={} max_depth={} \
+         branching_mean={:.3} single_move={:.2}% entropy_mean={:.4} bits entropy_branching={:.4} bits",
+        s.positions,
+        s.entries,
+        s.reachable_with_entries,
+        s.unreachable_positions,
+        s.max_depth,
+        s.branching_mean,
+        s.single_move_pct,
+        s.entropy_mean_all,
+        s.entropy_mean_branching
+    )
+}
