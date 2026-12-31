@@ -364,3 +364,61 @@ def benchmark(path, probes=PROBES):
     return out
 
 
+def _metric_rows(book, base):
+    """(label, ours, baseline, higher_is_better_or_None) rows for the table."""
+    d, bd = book["distribution"], base["distribution"]
+    r, br = book["reachability"], base["reachability"]
+    rows = [
+        ("File size (bytes)", book["size_bytes"], base["size_bytes"], None),
+        ("Entries", book["entries"], base["entries"], None),
+        ("Unique keys (positions)", book["unique_keys"], base["unique_keys"], None),
+        ("Structural strict PASS", book["structural_ok"], base["structural_ok"], True),
+        ("Positions with sum > 65,535", d["positions_sum_gt_65535"], bd["positions_sum_gt_65535"], False),
+        ("Single-move positions (%)", d["single_move_pct"], bd["single_move_pct"], False),
+        ("Branching mean (all)", d["branching_mean"], bd["branching_mean"], True),
+        ("Branching mean (k>=2)", d["branching_mean_ge2"], bd["branching_mean_ge2"], True),
+        ("Branching max", d["branching_max"], bd["branching_max"], None),
+        ("Weight median", d["weight_median"], bd["weight_median"], None),
+        ("Weight p99", d["weight_p99"], bd["weight_p99"], None),
+        ("Weight max", d["weight_max"], bd["weight_max"], None),
+        ("Entropy mean, all positions (bits)", d["entropy_mean_all"], bd["entropy_mean_all"], True),
+        ("Entropy mean, branching (bits)", d["entropy_mean_branching"], bd["entropy_mean_branching"], True),
+        ("Entropy max (bits)", d["entropy_max"], bd["entropy_max"], True),
+    ]
+    if r is not None and br is not None:
+        rows += [
+            ("Reachable keys with entries", r["reachable_positions_with_entries"], br["reachable_positions_with_entries"], True),
+            ("Unreachable keys (%)", r["unreachable_pct"], br["unreachable_pct"], False),
+            ("Unreachable entries", r["unreachable_entries"], br["unreachable_entries"], False),
+            ("Unreachable bytes", r["unreachable_bytes"], br["unreachable_bytes"], False),
+            ("Illegal moves on reachable", r["illegal_moves_on_reachable"], br["illegal_moves_on_reachable"], False),
+            ("Multi-parent (transposed) keys", r["multi_parent_keys"], br["multi_parent_keys"], True),
+            ("Transposition edges", r["transposition_edges"], br["transposition_edges"], None),
+            ("Max depth (ply)", r["max_depth_ply"], br["max_depth_ply"], None),
+            ("Reachable entries / MB", book["density"]["reachable_entries_per_mb"], base["density"]["reachable_entries_per_mb"], True),
+            ("Reachable keys / MB", book["density"]["reachable_keys_per_mb"], base["density"]["reachable_keys_per_mb"], True),
+            ("Probe positions in book", book["probe_summary"]["in_book"] if book["probe_summary"] else None,
+             base["probe_summary"]["in_book"] if base["probe_summary"] else None, True),
+        ]
+    return rows
+
+
+def compare(book, base):
+    """Comparison verdict: wins / losses / ties over the directional rows."""
+    rows = _metric_rows(book, base)
+    verdict = {"wins": 0, "losses": 0, "ties": 0, "rows": []}
+    for label, ours, theirs, better in rows:
+        if better is None or ours is None or theirs is None:
+            outcome = "n/a"
+        elif ours == theirs:
+            outcome = "tie"
+        elif (ours > theirs) == better:
+            outcome = "win"
+        else:
+            outcome = "loss"
+        if outcome != "n/a":
+            verdict[{"win": "wins", "loss": "losses", "tie": "ties"}[outcome]] += 1
+        verdict["rows"].append({"metric": label, "ours": ours, "baseline": theirs, "outcome": outcome})
+    return verdict
+
+
