@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- `scripts/run_stockfish_todo.py`: evaluates the Stockfish queue into
+  Lichess-schema JSONL, with resume.
+- `coverage`: shows which opening seeds survive into a `.bin` and why not.
+
+Book building and the existing commands behave as before.
+
 ## 0.3.0
 
 - `seed-openings` and `plan-stockfish`: opening seeds from
