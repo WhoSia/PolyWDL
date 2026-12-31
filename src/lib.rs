@@ -32,6 +32,7 @@ pub mod shard_manifest;
 pub mod shard_pv;
 pub mod shard_record;
 pub mod shard_select;
+pub mod shard_source;
 pub mod sidecar;
 pub mod wdl;
 pub mod weighting;
