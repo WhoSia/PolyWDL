@@ -4,6 +4,7 @@
 //! `seed-openings`, `plan-stockfish`, `coverage`.
 
 mod cli_coverage;
+mod cli_doe;
 mod cli_openings;
 mod cli_shards;
 mod cli_v08;
@@ -41,7 +42,12 @@ USAGE:
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--max-ply 30] [--model sf19|sf171]
         [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
-        [--profile balanced|sharp|wide|tournament]
+        [--top-k N]
+        [--profile balanced|sharp|wide|tournament|tier-s|tier-m|tier-l]
+    polywdl plan-doe [<EVAL.jsonl>|-] [-o <PLAN.jsonl>] [--summary <OUT.json>]
+        [--order doe|bfs] [--depth 14|16|18] [--b 4.23] [--gamma 1.0] [--c <F>]
+        [--max-evals N] [--max-tasks N] [--profile <NAME>] [build-book tuning flags]
+    polywdl tiers [--json]
     polywdl build-book --shards <ROOT>... -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior]
     polywdl book-stats <BOOK.bin> [--json <OUT.json>]
@@ -90,6 +96,8 @@ fn main() -> ExitCode {
         "coverage" => cli_coverage::cmd_coverage(&args[1..]),
         "close" => cli_v08::cmd_close(&args[1..]),
         "book-stats" => cli_v08::cmd_book_stats(&args[1..]),
+        "plan-doe" => cli_doe::cmd_plan_doe(&args[1..]),
+        "tiers" => cli_doe::cmd_tiers(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
@@ -481,6 +489,7 @@ fn parse_build_flag(
         "--cutoff-cp" => cfg.weight.cutoff_delta_cp = parse_opt(args, i, "--cutoff-cp")?,
         "--beta" => cfg.weight.beta = parse_opt(args, i, "--beta")?,
         "--quant-sum" => cfg.weight.quant_sum = parse_opt(args, i, "--quant-sum")?,
+        "--top-k" => cfg.weight.top_k = Some(parse_opt(args, i, "--top-k")?),
         "--multipv" => cfg.multipv = parse_opt(args, i, "--multipv")?,
         "--max-ply" => cfg.max_ply = parse_opt(args, i, "--max-ply")?,
         "--model" => cfg.weight.model = WdlModel::parse(next_arg(args, i)?)?,
@@ -604,8 +613,13 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let t = &report.truncation;
     println!(
         "truncation: positions_with_cutoff={} delta_u_only={} delta_cp_only={} both={} \
-         short_multipv_positions={}",
-        t.positions_with_cutoff, t.delta_u_only, t.delta_cp_only, t.both, t.short_multipv_positions
+         cap_only={} short_multipv_positions={}",
+        t.positions_with_cutoff,
+        t.delta_u_only,
+        t.delta_cp_only,
+        t.both,
+        t.cap_only,
+        t.short_multipv_positions
     );
     println!(
         "output: bytes={} sha256={} -> {}",
