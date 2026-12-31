@@ -12,6 +12,9 @@ or secrets.
 - v0.3 seeds, Stockfish plan, sidecar: `docs/SEED_AND_PLAN_V0_3.md`
   (`src/san.rs`, `openings.rs`, `plan.rs`, `plan_json.rs`, `sidecar.rs`,
   `cli_openings.rs`; history in `CHANGELOG.md`)
+- v0.4 Stockfish runner and coverage: `docs/RUNNER_AND_COVERAGE_V0_4.md`
+  (`scripts/run_stockfish_todo.py`, `uci_records.py`, `src/coverage.rs`,
+  `cli_coverage.rs`)
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
