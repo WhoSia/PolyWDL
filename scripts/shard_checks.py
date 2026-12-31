@@ -48,7 +48,7 @@ def check_engine(record, engine, params, strict):
     if strict:
         if (record["engine_name"], record["engine_version"]) != (engine["name"], engine["version"]):
             errors.append("engine name or version differs from the pin")
-        if record["engine_sha256"] not in engine["sha256"]:
+        if record["engine_sha256"] not in grid.pins(engine):
             errors.append("engine binary is not pinned")
     return errors
 
