@@ -1,0 +1,63 @@
+{
+  "schema": "polywdl.tiers.v1",
+  "note": "expected values from the SF19 bench; confirm with audit_book and book-stats after a real build",
+  "tiers": [
+  {
+    "name": "tier-s",
+    "label": "Tier S (Compact)",
+    "wdl_model": "sf19",
+    "tau": 1.0,
+    "cutoff_delta_u": 1.5,
+    "cutoff_delta_cp": 150,
+    "top_k": 2,
+    "multipv": 5,
+    "max_ply": 30,
+    "eval_depth": 14,
+    "positions": 295000,
+    "entries": 499231,
+    "target_bytes": 8000000,
+    "mean_kept": 1.692,
+    "core_hours": 24.1,
+    "shards_at_300": 984,
+    "multi_branch_positions_est": 250000
+  },
+  {
+    "name": "tier-m",
+    "label": "Tier M (Flagship)",
+    "wdl_model": "sf19",
+    "tau": 1.0,
+    "cutoff_delta_u": 5.0,
+    "cutoff_delta_cp": 150,
+    "top_k": 3,
+    "multipv": 5,
+    "max_ply": 30,
+    "eval_depth": 16,
+    "positions": 500000,
+    "entries": 1384615,
+    "target_bytes": 22150000,
+    "mean_kept": 2.769,
+    "core_hours": 75.7,
+    "shards_at_300": 1667,
+    "multi_branch_positions_est": 461500
+  },
+  {
+    "name": "tier-l",
+    "label": "Tier L (Community)",
+    "wdl_model": "sf19",
+    "tau": 1.0,
+    "cutoff_delta_u": 5.0,
+    "cutoff_delta_cp": 150,
+    "top_k": 3,
+    "multipv": 5,
+    "max_ply": 30,
+    "eval_depth": 16,
+    "positions": 1500000,
+    "entries": 4153846,
+    "target_bytes": 66460000,
+    "mean_kept": 2.769,
+    "core_hours": 227.1,
+    "shards_at_300": 5000,
+    "multi_branch_positions_est": 1380000
+  }
+  ]
+}
