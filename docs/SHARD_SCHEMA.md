@@ -24,8 +24,11 @@ python3 scripts/plan_shards.py queue.jsonl --engine-name "Stockfish 19" \
     --engine-version 19 --engine-sha256 <HEX> --depth <N>
 ```
 
-`engine.sha256` is a list, so builds of one version for several platforms can be
-pinned. Name and version must always match.
+`engine.sha256` is a list or a `{platform: hash}` map, so builds of one version
+for several platforms can be pinned. `--engine-pins profiles/engine_pins.json`
+replaces the three engine options with the official sf_19 Windows and Linux
+binaries. Name and version must always match. Changing the pin of an existing
+manifest voids its receipts.
 
 ## Record
 
