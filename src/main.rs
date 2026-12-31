@@ -1,6 +1,9 @@
 //! `polywdl` command line interface.
 //!
-//! Commands: `wdl`, `hash`, `stats`, `build-sample`, `build-book`.
+//! Commands: `wdl`, `hash`, `stats`, `build-sample`, `build-book`,
+//! `seed-openings`, `plan-stockfish`.
+
+mod cli_openings;
 
 use std::collections::HashSet;
 use std::env;
@@ -32,6 +35,9 @@ USAGE:
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--max-ply 30] [--model sf19|sf171]
         [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
+    polywdl seed-openings <ECO.tsv>... -o <QUEUE.jsonl> [--max-ply 30]
+    polywdl plan-stockfish <ECO.tsv>... --db <EVAL.jsonl|-> -o <TODO.jsonl>
+        [--reuse <REUSE.jsonl>] [--min-depth 14] [--multipv 5] [--max-ply 30]
 
 `build-book` is the v0.2 production builder: pass 1 streams the JSONL and
 accumulates weighted positions; pass 2 walks breadth-first from the starting
@@ -66,6 +72,8 @@ fn main() -> ExitCode {
         "stats" => cmd_stats(&args[1..]),
         "build-sample" => cmd_build_sample(&args[1..]),
         "build-book" => cmd_build_book(&args[1..]),
+        "seed-openings" => cli_openings::cmd_seed_openings(&args[1..]),
+        "plan-stockfish" => cli_openings::cmd_plan_stockfish(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
