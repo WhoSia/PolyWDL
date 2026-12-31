@@ -1,26 +1,14 @@
 //! `build-book` input from grid roots: verified shards, optionally priors.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::json_fields::int;
+use crate::shard_collect::collect;
 use crate::shard_manifest::{files, read, Grid};
 use crate::shard_record::Record;
+pub use crate::shard_report::SourceReport;
 use crate::shard_select::{lichess_line, select, usable_prior, SourceMode};
-
-/// What the shard input contributed, for the manifest and sidecar.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SourceReport {
-    pub engine: (String, String),
-    pub pinned_positions: usize,
-    pub lichess_prior_positions: usize,
-    /// Extra pinned records that lost the tie-break.
-    pub pinned_extra_records: usize,
-    /// Usable priors ignored because a pinned record exists.
-    pub priors_shadowed: usize,
-    pub priors_below_threshold: usize,
-    pub unverified_submissions: usize,
-}
 
 pub struct ShardInput {
     /// Lichess-schema JSONL in key order.
@@ -31,6 +19,11 @@ pub struct ShardInput {
 }
 
 pub fn load(roots: &[PathBuf], mode: SourceMode) -> Result<ShardInput, String> {
+    load_with(roots, mode, false)
+}
+
+/// Like `load`; with `require`, shards without a passed spot-check stay out.
+pub fn load_with(roots: &[PathBuf], mode: SourceMode, require: bool) -> Result<ShardInput, String> {
     let mut report = SourceReport::default();
     let mut records: Vec<Record> = Vec::new();
     let (mut min_depth, mut min_mpv) = (0, 0);
@@ -38,7 +31,7 @@ pub fn load(roots: &[PathBuf], mode: SourceMode) -> Result<ShardInput, String> {
         .iter()
         .map(|r| Grid::open(r))
         .collect::<Result<Vec<_>, _>>()?;
-    for grid in &grids {
+    for (index, grid) in grids.iter().enumerate() {
         if grid.engine != grids[0].engine {
             return Err(format!(
                 "mixed engines: {:?} and {:?}",
@@ -47,14 +40,7 @@ pub fn load(roots: &[PathBuf], mode: SourceMode) -> Result<ShardInput, String> {
         }
         min_depth = min_depth.max(int(&grid.params, "lichess_min_depth")?);
         min_mpv = min_mpv.max(int(&grid.params, "lichess_min_mpv")?);
-        let mut used = HashSet::new();
-        for receipt in files(&grid.root.join("grid/verified"), ".json")? {
-            let (path, found) = grid.verified(&receipt)?;
-            used.insert(path);
-            records.extend(found);
-        }
-        let all = files(&grid.root.join("grid/submissions"), ".jsonl")?;
-        report.unverified_submissions += all.iter().filter(|p| !used.contains(*p)).count();
+        records.extend(collect(grid, index, require, &mut report)?);
     }
     report.engine = grids.first().ok_or("no grid root")?.engine.clone();
     let mut pinned: HashMap<u64, usize> = HashMap::new();
@@ -83,7 +69,15 @@ pub fn load(roots: &[PathBuf], mode: SourceMode) -> Result<ShardInput, String> {
     }
     let chosen = select(&records);
     if chosen.is_empty() {
-        return Err("no verified record to build from".to_string());
+        let why: Vec<&str> = report
+            .quarantined
+            .iter()
+            .map(|q| q.reason.as_str())
+            .collect();
+        return Err(format!(
+            "no verified record to build from {}",
+            why.join("; ")
+        ));
     }
     report.pinned_positions = pinned.len();
     report.lichess_prior_positions = chosen.len() - pinned.len();
