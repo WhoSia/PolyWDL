@@ -47,21 +47,37 @@ def write(root, rows, engine, params):
     return manifest
 
 
+def pinned_engine(ap, args):
+    """The manifest's engine pin, from the pin file or the three options."""
+    given = [args.engine_name, args.engine_version, args.engine_sha256]
+    if args.engine_pins:
+        if any(given):
+            ap.error("--engine-pins replaces --engine-name, --engine-version and --engine-sha256")
+        pins = grid.read_json(args.engine_pins)
+        engine = {key: pins[key] for key in ("name", "version", "sha256")}
+    elif all(given):
+        engine = {"name": args.engine_name, "version": args.engine_version,
+                  "sha256": sorted(set(args.engine_sha256))}
+    else:
+        ap.error("give --engine-pins, or --engine-name, --engine-version and --engine-sha256")
+    if not all(re.fullmatch(r"[0-9a-f]{64}", h) for h in grid.pins(engine)):
+        ap.error("an engine SHA-256 must be 64 lowercase hex digits")
+    return engine
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("queue", help="seed-openings JSONL")
     ap.add_argument("--root", default=".")
-    ap.add_argument("--engine-name", required=True, help="UCI id name, e.g. 'Stockfish 19'")
-    ap.add_argument("--engine-version", required=True)
-    ap.add_argument("--engine-sha256", action="append", required=True,
+    ap.add_argument("--engine-name", help="UCI id name, e.g. 'Stockfish 19'")
+    ap.add_argument("--engine-version")
+    ap.add_argument("--engine-sha256", action="append",
                     help="accepted binary; repeat for each platform build")
+    ap.add_argument("--engine-pins", help="per-platform pin file, instead of the three above")
     ap.add_argument("--depth", type=int, required=True)
     ap.add_argument("--multipv", type=int, default=5)
     args = ap.parse_args(argv)
-    if not all(re.fullmatch(r"[0-9a-f]{64}", h) for h in args.engine_sha256):
-        ap.error("--engine-sha256 must be 64 lowercase hex digits")
-    engine = {"name": args.engine_name, "version": args.engine_version,
-              "sha256": sorted(set(args.engine_sha256))}
+    engine = pinned_engine(ap, args)
     params = {"depth": args.depth, "multipv": args.multipv,
               "lichess_min_depth": 14, "lichess_min_mpv": 5}
     manifest = write(args.root, grid.read_jsonl(args.queue), engine, params)
