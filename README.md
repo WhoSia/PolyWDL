@@ -3,10 +3,12 @@
 Stockfish-WDL-weighted Polyglot (`.bin`) opening books: a dependency-free Rust
 core plus a Python audit and verification harness.
 
-**Status: v0.1 scaffold.** The WDL model, weighting math, Polyglot codec,
-ordered book writer/reader, CLI and auditor are complete and tested. The
-large-scale builder — Lichess eval database streaming, BFS tree expansion —
-lands in v0.2.
+**Status: v0.2.** The production builder is complete: `polywdl build-book`
+streams the Lichess eval JSONL, weights every position with the Stockfish 19
+WDL model, expands the book breadth-first from the starting position
+(`max_ply = 30`, transpositions merged on the Polyglot Zobrist key, cycles
+handled), drops every unreachable key (**100% reachability**) and writes the
+standard Polyglot `.bin` plus a deterministic SHA-256 manifest.
 
 ## What it does
 
@@ -18,9 +20,14 @@ lands in v0.2.
 - **Format** — standard, spec-pure Polyglot `.bin`: 16-byte big-endian
   `>QHHI` entries, keys ascending, weights descending within a key,
   `learn = 0`, standard castling encoding, per-position weight sum ≤ 65,535.
-- **Tooling** — the `polywdl` CLI (`wdl`, `hash`, `stats`, `build-sample`)
-  and `scripts/audit_book.py` (structure, reachability, branching, root
-  move table).
+- **Tooling** — the `polywdl` CLI (`wdl`, `hash`, `stats`, `build-sample`,
+  `build-book`) and `scripts/audit_book.py` (structure, reachability,
+  branching, root move table).
+- **Builder (`build-book`, v0.2)** — two-pass streaming build from Lichess
+  eval JSONL on `stdin`/file: pass 1 filters and weights positions, pass 2
+  runs a legal-move BFS from `startpos` up to `max_ply`, merges
+  transpositions, drops orphans and writes a deterministic `manifest.json`
+  (params, counts, max ply, input/book SHA-256).
 
 ## Defaults (v0.2 production build)
 
@@ -32,7 +39,7 @@ lands in v0.2.
 | `cutoff_delta_cp` | **150** | drop moves more than 150 cp below the best |
 | `beta` | **0.0** | popularity-prior exponent (0 = pure WDL) |
 | `multipv` | **5** | PV lines used per position |
-| `max_ply` | **30** | tree depth limit for the BFS build (v0.2) |
+| `max_ply` | **30** | BFS depth limit for `build-book` (entries for positions at depth < 30) |
 | weight sum | **65,000** | per position, headroom under 65,535 |
 | min weight | **1** | no zero-weight (dead) entries |
 
@@ -50,13 +57,45 @@ python3 scripts/test_audit_book.py
 python3 scripts/verify_with_python_chess.py --book book.bin   # needs: pip install chess
 ```
 
-Build a small book from Lichess-schema JSONL (v0.1 contract; `.zst` is
-decompressed upstream):
+Build a small book from Lichess-schema JSONL (v0.1 contract: no tree
+expansion, `.zst` decompressed upstream):
 
 ```sh
 cargo run --release -- build-sample fixtures/sample_eval.jsonl -o sample.bin
-zstd -dc lichess_db_eval.jsonl.zst | cargo run --release -- build-sample -o book.bin
 ```
+
+Build the v0.2 production book — two-pass streaming, BFS pruning
+(`max_ply = 30`, 100% reachability, transpositions merged) and a
+deterministic manifest:
+
+```sh
+cargo run --release -- build-book fixtures/lichess_v02_sample.jsonl -o sample.bin
+python3 scripts/audit_book.py sample.bin --strict
+```
+
+## Build a book from the Lichess eval database
+
+`polywdl build-book` reads plain JSONL from `stdin` (or a file), so
+`zstd -dc` pipes the CC0
+[`lichess_db_eval.jsonl.zst`](https://database.lichess.org/#evals) (22.55 GB)
+into it with no extra dependency:
+
+```sh
+# Linux / macOS
+zstd -dc lichess_db_eval.jsonl.zst | polywdl build-book -o lichess_wdl.bin
+```
+
+```powershell
+# Windows PowerShell
+zstd -dc lichess_db_eval.jsonl.zst | .\target\release\polywdl.exe build-book -o lichess_wdl.bin
+```
+
+Pass 1 keeps one node per accepted position in memory, so for the full
+22.55 GB stream add filters for your RAM budget (e.g. `--min-depth 24
+--min-knodes 200`); pass 2 always prunes to positions reachable from the
+start position, so the emitted book never contains an orphan key. See
+[`docs/BUILD_LICHESS_V0_2.md`](docs/BUILD_LICHESS_V0_2.md) for the options,
+algorithm, manifest schema and verification results.
 
 ## How the weights are computed
 
@@ -81,8 +120,9 @@ Example — starting position, Lichess cloud eval (`e4 19, d4 15, Nf3 14` cp):
 | d2d4 | 15 | 51.13 | 19,488 | 29.98% |
 | g1f3 | 14 | 51.05 | 17,945 | 27.61% |
 
-See [`docs/DESIGN_V0_1.md`](docs/DESIGN_V0_1.md) for the maths, format
-details, verification and the v0.2 Lichess streaming plan.
+See [`docs/DESIGN_V0_1.md`](docs/DESIGN_V0_1.md) for the maths and format
+details, and [`docs/BUILD_LICHESS_V0_2.md`](docs/BUILD_LICHESS_V0_2.md) for
+the v0.2 two-pass streaming builder, its manifest and verification results.
 
 ## Consumer note (reading the book)
 
@@ -108,14 +148,14 @@ and BanksiaGUI read the same file without changes.
   29,987 leaves); **477,322 book keys (63.28%) are unreachable** from the
   start position
 
-## Roadmap (v0.2 and Phase 2)
+## Roadmap
 
-- Stream the Lichess CC0 `lichess_db_eval.jsonl.zst` (22.55 GB, 418,731,891
-  positions): optional direct zstd decoding, BFS expansion from the start
-  position up to `max_ply = 30`, 100% reachability (no orphan keys),
-  transpositions merged, per-build manifest.
-- Phase 2 (optional): refine the key early nodes with Stockfish 19 multi-PV
-  on a dedicated server-class CPU machine.
+- **v0.2 (done)** — streaming `build-book` from Lichess eval JSONL, BFS
+  expansion from the start position up to `max_ply = 30`, transposition
+  merging, 100% reachability (0 orphan keys), legal-move validation, and a
+  deterministic SHA-256 manifest. See `docs/BUILD_LICHESS_V0_2.md`.
+- **Phase 2 (optional)** — refine the key early nodes with Stockfish 19
+  multi-PV on a dedicated server-class CPU machine.
 
 ## Repository layout
 
@@ -127,14 +167,24 @@ src/zobrist.rs        Polyglot Zobrist hash (781-entry table in zobrist_table.rs
 src/polyglot.rs       16-byte entry and move codec
 src/book.rs           strict writer, reader, binary-search lookup
 src/eval.rs           Lichess eval JSONL parser and build-sample pipeline
+src/movegen.rs        legal move generation, position transitions, Polyglot move legality
+src/build.rs          build-book: pass 1 accumulate, pass 2 BFS prune, manifest
+src/sha256.rs         minimal SHA-256 (std only)
 src/main.rs           polywdl CLI
 scripts/audit_book.py        book auditor (stdlib + optional python-chess BFS)
 scripts/test_audit_book.py   auditor unit tests
 scripts/verify_with_python_chess.py  Zobrist vector + reader cross-check
+scripts/make_move_vectors.py  regenerate fixtures/move_vectors.tsv (python-chess)
+scripts/make_build_fixture.py regenerate fixtures/lichess_v02_sample.jsonl
 fixtures/zobrist_vectors.tsv  28 python-chess hash vectors (EP, castling, ...)
-fixtures/sample_eval.jsonl    tiny Lichess-schema eval fixture
+fixtures/move_vectors.tsv     49 python-chess move replay vectors (castling, EP, promotions, random games)
+fixtures/sample_eval.jsonl    tiny Lichess-schema eval fixture (build-sample)
+fixtures/lichess_v02_sample.jsonl  synthetic Lichess eval slice for build-book
 tests/roundtrip.rs    integration tests (vectors, CLI, book round-trip)
-docs/DESIGN_V0_1.md   design notes and v0.2 plan
+tests/movegen_vectors.rs  move replay vectors through the Rust move generator
+tests/build_book.rs   CLI end-to-end tests for build-book
+docs/DESIGN_V0_1.md   design notes (math, format contract, v0.1)
+docs/BUILD_LICHESS_V0_2.md  v0.2 build guide, manifest schema, verification
 AGENTS.md             short router for coding agents
 ```
 
