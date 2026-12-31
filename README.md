@@ -3,12 +3,16 @@
 Stockfish-WDL-weighted Polyglot (`.bin`) opening books: a dependency-free Rust
 core plus a Python audit and verification harness.
 
-**Status: v0.2.** The production builder is complete: `polywdl build-book`
+**Status: v0.8.** The production builder is complete: `polywdl build-book`
 streams the Lichess eval JSONL, weights every position with the Stockfish 19
 WDL model, expands the book breadth-first from the starting position
 (`max_ply = 30`, transpositions merged on the Polyglot Zobrist key, cycles
 handled), drops every unreachable key (**100% reachability**) and writes the
-standard Polyglot `.bin` plus a deterministic SHA-256 manifest.
+standard Polyglot `.bin` plus a deterministic SHA-256 manifest. v0.8 adds
+a reachability closure for any book, book diagnostics and `--profile`
+presets; see [`docs/V0_8_CLOSURE_AND_PROFILES.md`](docs/V0_8_CLOSURE_AND_PROFILES.md)
+and the GMopenings benchmark in
+[`docs/BENCH_VS_GMOPENINGS.md`](docs/BENCH_VS_GMOPENINGS.md).
 
 ## What it does
 
@@ -225,6 +229,23 @@ cargo build --release
 
 Pinned Stockfish records only, by default. See `docs/BUILD_SOURCE_MODES.md`.
 No shards are published yet.
+
+## v0.8: closure, diagnostics, profiles and the GMopenings benchmark
+
+```sh
+polywdl close GMopenings.bin -o closed.bin --max-ply 30 --json closure.json
+polywdl book-stats book.bin --json stats.json
+polywdl build-book evals.jsonl -o book.bin --profile sharp
+python3 scripts/bench_vs_gmopenings.py book.bin --baseline GMopenings.bin
+```
+
+`close` drops unreachable keys and illegal moves, merges duplicate moves,
+rescales weight sums above 65,535 to 65,000 and is idempotent on a
+`build-book` result. `book-stats` reports branching, Shannon entropy and
+depth; `build-book` prints the same line plus `truncation:` reasons.
+Profiles: `balanced` (default), `sharp`, `wide`, `tournament`.
+See [docs/V0_8_CLOSURE_AND_PROFILES.md](docs/V0_8_CLOSURE_AND_PROFILES.md)
+and [docs/BENCH_VS_GMOPENINGS.md](docs/BENCH_VS_GMOPENINGS.md).
 
 ## License
 
