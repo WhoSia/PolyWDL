@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2
+
+- `build-book --shards --quarantine-contributor`: one spot-check mismatch leaves
+  out all shards of that handle; `spot-check verify` records it in `grid/failed/`.
+- A record must now name the contributor of its submission file.
+- `engine.sha256` may be a `{platform: hash}` map; `profiles/engine_pins.json`
+  and `plan_shards.py --engine-pins` for the official sf_19 binaries.
+
+Plain JSONL builds are unchanged.
+
 ## 0.9.1
 
 - `polywdl spot-check plan|verify`: commit-reveal, seeded ply-stratified draw
