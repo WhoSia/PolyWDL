@@ -85,3 +85,89 @@ pub fn summary_json(report: &PlanReport, map: &EvalMap) -> String {
          \x20 \"input\": {{ \"lines\": {lines}, \"skipped\": {skipped}, \
          \"duplicates\": {dups}, \"records\": {records} }},\n\
          \x20 \"summary\": {{\n\
+         \x20   \"evaluated\": {evaluated},\n\
+         \x20   \"entries_emitted\": {entries},\n\
+         \x20   \"unique_keys\": {unique},\n\
+         \x20   \"frontier_nodes\": {frontier},\n\
+         \x20   \"no_record_leaves\": {no_rec},\n\
+         \x20   \"beyond_max_ply\": {beyond},\n\
+         \x20   \"transposition_edges\": {trans},\n\
+         \x20   \"repetition_edges\": {rep},\n\
+         \x20   \"frontier_merges\": {fmerge},\n\
+         \x20   \"reused_evaluated\": {reuse},\n\
+         \x20   \"leaf_merges\": {lmerge},\n\
+         \x20   \"illegal_dropped\": {illegal},\n\
+         \x20   \"max_ply_reached\": {maxply_reached},\n\
+         \x20   \"mean_eval_ply\": {mean_ply},\n\
+         \x20   \"dedup_rate\": {dedup},\n\
+         \x20   \"expected_book_ply\": {exp_ply},\n\
+         \x20   \"budget_exhausted\": {budget},\n\
+         \x20   \"reach_by_ply\": {reach}\n\
+         \x20 }}\n\
+         }}\n",
+        schema = DOE_SCHEMA,
+        version = env!("CARGO_PKG_VERSION"),
+        order = c.order.name(),
+        model = w.model.name(),
+        tau = plain(w.tau),
+        cutu = plain(w.cutoff_delta_u),
+        cutcp = w.cutoff_delta_cp,
+        beta = plain(w.beta),
+        multipv = c.multipv,
+        maxply = c.max_ply,
+        depth = c.depth,
+        bhat = plain(c.b_hat),
+        gamma = plain(c.gamma),
+        cost = plain(c.cost()),
+        maxtasks = c.max_tasks,
+        lines = map.lines,
+        skipped = map.skipped,
+        dups = map.duplicates,
+        records = map.records.len(),
+        evaluated = s.evaluated,
+        entries = s.entries_emitted,
+        unique = s.unique_keys,
+        frontier = s.frontier_nodes,
+        no_rec = s.no_record_leaves,
+        beyond = s.beyond_max_ply,
+        trans = s.transposition_edges,
+        rep = s.repetition_edges,
+        fmerge = s.frontier_merges,
+        reuse = s.reused_evaluated,
+        lmerge = s.leaf_merges,
+        illegal = s.illegal_dropped,
+        maxply_reached = s.max_ply_reached,
+        mean_ply = plain(s.mean_eval_ply()),
+        dedup = plain(s.dedup_rate()),
+        exp_ply = plain(s.expected_book_ply),
+        budget = s.budget_exhausted,
+        reach = arr(&s.reach_by_ply),
+    )
+}
+
+/// One human-readable progress line.
+pub fn summary_line(report: &PlanReport) -> String {
+    let s = &report.summary;
+    format!(
+        "plan-doe: evaluated={} entries={} unique_keys={} frontier={} no_record_leaves={} \
+         beyond_max_ply={} | transpositions: edges={} repetition={} frontier_merges={} \
+         reused_evaluated={} leaf_merges={} | reach: expected_book_ply={:.6} max_ply_reached={} \
+         mean_eval_ply={:.3} dedup_rate={:.4} budget_exhausted={}",
+        s.evaluated,
+        s.entries_emitted,
+        s.unique_keys,
+        s.frontier_nodes,
+        s.no_record_leaves,
+        s.beyond_max_ply,
+        s.transposition_edges,
+        s.repetition_edges,
+        s.frontier_merges,
+        s.reused_evaluated,
+        s.leaf_merges,
+        s.expected_book_ply,
+        s.max_ply_reached,
+        s.mean_eval_ply(),
+        s.dedup_rate(),
+        s.budget_exhausted
+    )
+}
