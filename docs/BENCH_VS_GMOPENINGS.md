@@ -88,3 +88,75 @@ Provenance (all measured):
 | Unique keys (positions) | 3,260 | 754,337 | n/a |
 | Structural strict PASS | yes | no | win |
 | Positions with sum > 65,535 | 0 | 2 | win |
+| Single-move positions (%) | 12.91 | 95.72 | win |
+| Branching mean (all) | 3.9061 | 1.0631 | win |
+| Branching mean (k>=2) | 4.3371 | 2.474 | win |
+| Branching max | 5 | 15 | n/a |
+| Weight median | 11,114 | 2 | n/a |
+| Weight p99 | 65,000 | 38 | n/a |
+| Weight max | 65,000 | 32,767 | n/a |
+| Entropy mean, all positions (bits) | 1.3297 | 0.0435 | win |
+| Entropy mean, branching (bits) | 1.5269 | 1.0179 | win |
+| Entropy max (bits) | 2.321 | 3.3909 | loss |
+| Reachable keys with entries | 3,260 | 277,015 | loss |
+| Unreachable keys (%) | 0 | 63.28 | win |
+| Unreachable entries | 0 | 485,344 | win |
+| Unreachable bytes | 0 | 7,765,504 | win |
+| Illegal moves on reachable | 0 | 0 | tie |
+| Multi-parent (transposed) keys | 492 | 8,497 | loss |
+| Transposition edges | 530 | 9,554 | n/a |
+| Max depth (ply) | 30 | 64 | n/a |
+| Reachable entries / MB | 62500 | 24672.3 | win |
+| Reachable keys / MB | 16000.5 | 21590.5 | loss |
+| Probe positions in book | 34 | 44 | loss |
+
+Directional score: **11 win / 5 loss / 1 tie** (non-directional rows are `n/a`).
+
+### What the comparison says, and what it does not
+
+Measured, verified: every number in the table above was produced by
+`scripts/bench_vs_gmopenings.py` on the two files (JSON reports saved with
+the artifact). Also measured: `polywdl close GMopenings.bin` drops the
+477,322 unreachable keys (801,899 → 316,555 entries, 12.83 MB → 5.06 MB,
+2 overflow positions rescaled, 0 unreachable) and closing the v0.8 book is
+byte-identical to the book itself (closure is idempotent).
+
+Not measured here: playing strength / Elo of sampling from the book (needs
+engine matches), how often humans enter each line (needs frequency data),
+and the consumer's own loading path (the `.bin` is plain Polyglot and was
+read by `python-chess` and `polywdl` only).
+
+Honest gaps (losses): volume and probe coverage. GMopenings has 63× more
+entries because it covers a whole human game tree; the v0.8 real build only
+covers the 7,974 positions that were evaluated. Ten probes are missing from
+the balanced book — `1.b3`, `1.g3`, `1.f4`, `1...d5`, `1...g6`, King's Gambit,
+King's Indian, Dutch, Benoni, Réti — because the root and early nodes only
+carry the top-5 MultiPV lines (after 1.e4 the cut left c5, e5, e6, c6, d6).
+
+## Profile variants on the same Stockfish 19 evals
+
+| Profile | Positions | Entries | Bytes | Single-move | Entropy (branching) | Max ply |
+|---|---:|---:|---:|---:|---:|---:|
+| balanced | 3,260 | 12,734 | 203,744 | 12.91% | 1.5269 bits | 30 |
+| sharp | 748 | 2,093 | 33,488 | 27.81% | 0.9455 bits | 24 |
+| wide | 3,738 | 15,380 | 246,080 | 10.09% | 1.6555 bits | 30 |
+| tournament | 2,452 | 8,280 | 132,480 | 18.92% | 1.2291 bits | 24 |
+
+All four pass the strict audit (0 unreachable keys). `wide` asks for MultiPV 8
+but the eval stream has 5 lines, so it reports `short_multipv_positions=3696`
+and gains only from the wider Δu/Δcp cutoffs; `tournament`'s `max_ply 24` is
+the reason its max ply is 24.
+
+## Bottleneck for v0.9 (how to beat 13 MB outright)
+
+1. **Evaluation volume.** 7,974 Stockfish 19 depth-14 MultiPV-5 positions
+   took 15 min on 4 cores and gave 203 KB of book. 13 MB is ~800k entries,
+   i.e. roughly 200k evaluated positions with this branching: about 5 hours
+   on 4 cores, or minutes from the CC0 Lichess eval DB (22.55 GB) streamed
+   through `zstd -dc | polywdl build-book`, or the v0.6/v0.7 compute grid.
+2. **Early-node width.** MultiPV 5 + Δu ≤ 5 at depth 14 dropped 10 of 44
+   probes and 4,714 of 7,974 seeds as unreachable. MultiPV 8–10 (or deeper
+   search) at the first 4–6 plies is cheaper than evaluating everywhere.
+3. **Root balance.** SF19 depth 14 gives `1.e4` 72.0% at the root (GM weights
+   give 43.8%); a frequency prior (β > 0) from a public CC0 source is the
+   natural lever, and it stays a separate tracked input.
