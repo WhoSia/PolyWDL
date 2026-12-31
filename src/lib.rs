@@ -1,0 +1,23 @@
+//! PolyWDL — Stockfish WDL-weighted Polyglot opening books.
+//!
+//! The crate is dependency-free (`std` only):
+//!
+//! * [`wdl`] — Stockfish 19 / 17.1 material-based WDL model (`uci.cpp`).
+//! * [`weighting`] — expected-score softmax, blunder cutoff, `u16` quantization.
+//! * [`fen`] — minimal FEN reader (placement, turn, castling, en passant).
+//! * [`zobrist`] — Polyglot Zobrist hash over the official 781-entry table.
+//! * [`polyglot`] — 16-byte big-endian entry and move codec.
+//! * [`book`] — strict ordered writer, in-memory reader, binary-search lookup.
+//! * [`eval`] — Lichess eval JSONL selection and the `build-sample` pipeline.
+
+pub mod book;
+pub mod eval;
+pub mod fen;
+pub mod polyglot;
+pub mod wdl;
+pub mod weighting;
+pub mod zobrist;
+mod zobrist_table;
+
+pub use book::{BinaryBook, BookError};
+pub use polyglot::Entry;
