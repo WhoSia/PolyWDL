@@ -87,3 +87,92 @@ pub struct PlanReport {
 pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), String> {
     cfg.validate()?;
     let mut dag = ReachDag::new();
+    let mut heap = DoeHeap::new();
+    heap.push(dag.insert_root(START_POSITION_KEY, cfg));
+    let mut steps: Vec<PlanStep> = Vec::new();
+    let mut evaluated = 0usize;
+    let mut entries_emitted = 0usize;
+    let mut beyond_max_ply = 0usize;
+    let mut illegal_dropped = 0usize;
+    let mut ply_sum_evaluated = 0u64;
+    let mut budget_exhausted = false;
+    loop {
+        if cfg.max_evals.is_some_and(|m| evaluated >= m) {
+            budget_exhausted = true;
+            break;
+        }
+        let Some(item) = heap.pop() else {
+            break;
+        };
+        if !dag.is_current(&item) {
+            continue; // stale snapshot: a later merge refreshed the priority
+        }
+        let Some(rec) = map.records.get(&item.key) else {
+            dag.mark_leaf(item.key, true);
+            continue;
+        };
+        if item.ply >= cfg.max_ply {
+            dag.mark_leaf(item.key, false);
+            beyond_max_ply += 1;
+            continue;
+        }
+        let fen = Fen::parse(&rec.fen).map_err(|e| format!("stored FEN: {e}"))?;
+        let position = Position::from_fen(&fen);
+        let outcome = assign_weights(rec.material, &rec.candidates, &cfg.weight);
+        let mut edges: Vec<ChildEdge> = Vec::with_capacity(outcome.moves.len());
+        for m in &outcome.moves {
+            match position.apply_polyglot(m.mv) {
+                Ok(child) => edges.push(ChildEdge {
+                    mv: m.mv,
+                    key: child.zobrist(),
+                    q: m.weight as f64 / cfg.weight.quant_sum as f64,
+                }),
+                Err(_) => illegal_dropped += 1,
+            }
+        }
+        let r_dag = dag.nodes[&item.key].r;
+        let entries = edges.len();
+        let child_ply = item.ply + 1;
+        dag.mark_expanded(item.key, edges.clone());
+        evaluated += 1;
+        entries_emitted += entries;
+        ply_sum_evaluated += u64::from(item.ply);
+        steps.push(PlanStep {
+            rank: steps.len() + 1,
+            key: item.key,
+            ply: item.ply,
+            r_dag,
+            priority: item.priority,
+            status: StepStatus::Evaluated,
+            entries,
+        });
+        for e in &edges {
+            dag.add_edge(e.key, child_ply, r_dag * e.q, &mut heap, cfg);
+        }
+    }
+    let pending = pending_items(&mut dag, &mut heap, cfg);
+    for item in pending.iter().take(cfg.max_tasks) {
+        let r_dag = dag.nodes.get(&item.key).map(|n| n.r).unwrap_or(0.0);
+        steps.push(PlanStep {
+            rank: steps.len() + 1,
+            key: item.key,
+            ply: item.ply,
+            r_dag,
+            priority: item.priority,
+            status: StepStatus::Pending,
+            entries: 0,
+        });
+    }
+    let summary = summarize(
+        &dag,
+        cfg,
+        Counts {
+            evaluated,
+            entries_emitted,
+            beyond_max_ply,
+            illegal_dropped,
+            ply_sum_evaluated,
+            budget_exhausted,
+        },
+    );
+    Ok((
