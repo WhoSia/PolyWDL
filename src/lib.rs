@@ -27,6 +27,7 @@ pub mod plan_json;
 pub mod polyglot;
 pub mod san;
 pub mod sha256;
+pub mod shard_grid;
 pub mod shard_manifest;
 pub mod shard_pv;
 pub mod shard_record;
