@@ -176,3 +176,91 @@ pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), 
         },
     );
     Ok((
+        PlanReport {
+            config: cfg.clone(),
+            steps,
+            summary,
+        },
+        dag,
+    ))
+}
+
+/// The plan only.
+pub fn run_plan(map: &EvalMap, cfg: &DoeConfig) -> Result<PlanReport, String> {
+    expand(map, cfg).map(|(report, _)| report)
+}
+
+struct Counts {
+    evaluated: usize,
+    entries_emitted: usize,
+    beyond_max_ply: usize,
+    illegal_dropped: usize,
+    ply_sum_evaluated: u64,
+    budget_exhausted: bool,
+}
+
+/// Frontier nodes and `no_record` leaves, highest priority first.
+fn pending_items(dag: &mut ReachDag, heap: &mut DoeHeap, cfg: &DoeConfig) -> Vec<FrontierItem> {
+    let mut items: Vec<FrontierItem> = Vec::new();
+    while let Some(item) = heap.pop() {
+        if dag.is_current(&item) {
+            items.push(item);
+        }
+    }
+    for node in dag.nodes.values() {
+        if node.status == NodeStatus::Leaf && node.no_record && node.ply < cfg.max_ply {
+            items.push(ReachDag::snapshot(node, cfg));
+        }
+    }
+    items.sort_by(|a, b| b.cmp(a));
+    items
+}
+
+fn summarize(dag: &ReachDag, cfg: &DoeConfig, c: Counts) -> PlanSummary {
+    // Key order keeps every floating-point sum bit-for-bit deterministic.
+    let mut nodes: Vec<&DagNode> = dag.nodes.values().collect();
+    nodes.sort_by_key(|n| n.key);
+    let mut max_ply_seen = 0u32;
+    let mut frontier_nodes = 0usize;
+    let mut no_record_leaves = 0usize;
+    let mut max_ply_reached = 0u32;
+    for node in &nodes {
+        max_ply_seen = max_ply_seen.max(node.ply);
+        match node.status {
+            NodeStatus::Frontier => frontier_nodes += 1,
+            NodeStatus::Expanded => max_ply_reached = max_ply_reached.max(node.ply),
+            NodeStatus::Leaf => {
+                if node.no_record && node.ply < cfg.max_ply {
+                    no_record_leaves += 1;
+                }
+            }
+        }
+    }
+    let mut reach_by_ply = vec![0.0f64; max_ply_seen as usize + 1];
+    let mut expected_book_ply = 0.0;
+    for node in &nodes {
+        reach_by_ply[node.ply as usize] += node.r;
+        if node.ply >= 1 {
+            expected_book_ply += node.r;
+        }
+    }
+    PlanSummary {
+        evaluated: c.evaluated,
+        entries_emitted: c.entries_emitted,
+        unique_keys: dag.nodes.len(),
+        frontier_nodes,
+        no_record_leaves,
+        beyond_max_ply: c.beyond_max_ply,
+        transposition_edges: dag.counts.transposition_edges,
+        repetition_edges: dag.counts.repetition_edges,
+        frontier_merges: dag.counts.frontier_merges,
+        reused_evaluated: dag.counts.reused_evaluated,
+        leaf_merges: dag.counts.leaf_merges,
+        illegal_dropped: c.illegal_dropped,
+        max_ply_reached,
+        ply_sum_evaluated: c.ply_sum_evaluated,
+        expected_book_ply,
+        reach_by_ply,
+        budget_exhausted: c.budget_exhausted,
+    }
+}
