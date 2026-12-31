@@ -59,6 +59,7 @@ pub struct CutCounts {
     pub delta_u_only: u32,
     pub delta_cp_only: u32,
     pub both: u32,
+    pub cap: u32,
 }
 
 /// Pass-1 truncation reasons over the positions emitted in the book.
@@ -68,6 +69,7 @@ pub struct TruncationSummary {
     pub delta_u_only: u64,
     pub delta_cp_only: u64,
     pub both: u64,
+    pub cap_only: u64,
     pub short_multipv_positions: usize,
 }
 
@@ -81,7 +83,8 @@ pub fn summarize_truncation(nodes: &HashMap<u64, Node>, keys: &[u64]) -> Truncat
         s.delta_u_only += c.delta_u_only as u64;
         s.delta_cp_only += c.delta_cp_only as u64;
         s.both += c.both as u64;
-        if c.delta_u_only + c.delta_cp_only + c.both > 0 {
+        s.cap_only += c.cap as u64;
+        if c.delta_u_only + c.delta_cp_only + c.both + c.cap > 0 {
             s.positions_with_cutoff += 1;
         }
         if node.search.short_of_lines {
@@ -317,6 +320,7 @@ fn ingest_line(
             DropReason::DeltaU => cut.delta_u_only += 1,
             DropReason::DeltaCp => cut.delta_cp_only += 1,
             DropReason::Both => cut.both += 1,
+            DropReason::Cap => cut.cap += 1,
         }
     }
     nodes.insert(key, Node { moves, search, cut });
@@ -478,6 +482,7 @@ pub fn manifest_json(report: &BuildReport) -> String {
          \x20   \"cutoff_delta_u\": {cutu},\n\
          \x20   \"cutoff_delta_cp\": {cutcp},\n\
          \x20   \"beta\": {beta},\n\
+         \x20   \"top_k\": {top_k},\n\
          \x20   \"multipv\": {multipv},\n\
          \x20   \"max_ply\": {maxply},\n\
          \x20   \"quant_sum\": {quant},\n\
@@ -516,6 +521,7 @@ pub fn manifest_json(report: &BuildReport) -> String {
          \x20   \"delta_u_only\": {cut_u},\n\
          \x20   \"delta_cp_only\": {cut_cp},\n\
          \x20   \"both\": {cut_both},\n\
+         \x20   \"cap_only\": {cut_cap},\n\
          \x20   \"short_multipv_positions\": {short_mpv}\n\
          \x20 }},\n\
          \x20 \"output\": {{\n\
@@ -531,6 +537,10 @@ pub fn manifest_json(report: &BuildReport) -> String {
         cutu = json_f64(w.cutoff_delta_u),
         cutcp = w.cutoff_delta_cp,
         beta = json_f64(w.beta),
+        top_k = match w.top_k {
+            Some(k) => k.to_string(),
+            None => "null".to_string(),
+        },
         multipv = c.multipv,
         maxply = c.max_ply,
         quant = w.quant_sum,
@@ -546,6 +556,7 @@ pub fn manifest_json(report: &BuildReport) -> String {
         cut_u = report.truncation.delta_u_only,
         cut_cp = report.truncation.delta_cp_only,
         cut_both = report.truncation.both,
+        cut_cap = report.truncation.cap_only,
         short_mpv = report.truncation.short_multipv_positions,
         lines_read = p1.lines_read,
         blank_lines = p1.blank_lines,
@@ -879,6 +890,29 @@ mod tests {
             report.input_sha256,
             crate::sha256::sha256_hex(FIXTURE.as_bytes())
         );
+    }
+
+    #[test]
+    fn top_k_cap_is_counted_in_the_truncation_summary_and_the_manifest() {
+        let cfg = BuildConfig {
+            weight: crate::weighting::WeightConfig {
+                top_k: Some(2),
+                ..crate::weighting::WeightConfig::default()
+            },
+            ..BuildConfig::default()
+        };
+        let (_entries, report) = build_fixture(&cfg);
+        let (_default_entries, base) = build_fixture(&BuildConfig::default());
+        assert!(report.truncation.cap_only > 0);
+        assert!(report.truncation.positions_with_cutoff > base.truncation.positions_with_cutoff);
+        assert!(report.pass2.entries < base.pass2.entries);
+        let json = manifest_json(&report);
+        assert!(json.contains("\"top_k\": 2"), "{json}");
+        assert!(
+            json.contains(&format!("\"cap_only\": {}", report.truncation.cap_only)),
+            "{json}"
+        );
+        assert!(manifest_json(&base).contains("\"top_k\": null"));
     }
 
     #[test]
