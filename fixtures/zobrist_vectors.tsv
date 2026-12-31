@@ -1,0 +1,29 @@
+# FEN<TAB>polyglot_zobrist_key(hex) — generated with python-chess 1.11.2
+rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1	0x463b96181691fc9c	startpos
+rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1	0x823c9b50fd114196	after 1.e4 (no ep field)
+rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1	0x823c9b50fd114196	after 1.e4 (ep e3 set, no capturer)
+rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2	0x644d4afe02564aeb	after 1.e4 c5
+r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 3 5	0x8d7c86d0b048f56d	Ruy Lopez 5.O-O
+r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1	0xfda239cc692a6053	KQkq all rights, white to move
+r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1	0x05741f66c60de55a	KQkq all rights, black to move
+r3k2r/8/8/8/8/8/8/R3K2R w Kk - 0 1	0x12316a900735ff0a	castling Kk only
+r3k2r/8/8/8/8/8/8/R3K2R w Qq - 0 1	0x690b473bd0b450e3	castling Qq only
+r3k2r/8/8/8/8/8/8/R3K2R w KQ - 0 1	0x462abc2e05908d3a	castling KQ only
+r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1	0x86981467beabcfba	castling none
+rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3	0x826057c0f6443c7c	en passant d6, white pawn e5 can capture
+rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 3	0x9ef98913cafcacdd	en passant c6, no white capturer
+rnbqkbnr/pppp1ppp/8/8/3Pp3/8/PPP1PPPP/RNBQKBNR b KQkq d3 0 3	0x3ae952459a0066bf	en passant d3, black pawn e4 can capture
+rnbqkbnr/pppp1ppp/8/8/3Pp3/8/PPP1PPPP/RNBQKBNR b KQkq f3 0 3	0xf694ceecf3ac0d6c	en passant f3, no black capturer
+r1bq1rk1/ppp2pbp/2np1np1/4p3/2PPP3/2N2N2/PP2BPPP/R1BQ1RK1 w - - 2 8	0xf64dd621d0625040	King's Indian main line
+r2q1rk1/1p1nbppp/p2pbn2/4p3/4P3/1NN1BP2/PPPQ2PP/2KR1B1R w - - 5 11	0x631835c8cb8a4607	Sicilian Najdorf 10...Nbd7
+r2qkbnr/pp1nppp1/2p3bp/8/3P3P/5NN1/PPP2PP1/R1BQKB1R w KQkq - 2 8	0x41ae97c7b9f29a70	Caro-Kann classical
+r1bqkb1r/pp1n1ppp/2n1p3/2ppP3/3P1P2/2N2N2/PPP3PP/R1BQKB1R w KQkq - 2 7	0xe7bdc5643145acb4	French Steinitz
+r1bqkb1r/ppp2ppp/1nn5/4p3/8/2N2NP1/PP1PPPBP/R1BQK2R w KQkq - 2 7	0x34b3cd92e49484b4	English Four Knights
+r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQ1RK1 w - - 2 7	0x78945827b73acfe9	Italian Giuoco Pianissimo
+r1bqkb1r/pp3ppp/2n1pn2/2pp4/3P1B2/2P1PN2/PP3PPP/RN1QKB1R w KQkq - 1 6	0xbda6e473c52bec3e	London System
+8/P6k/8/8/8/8/7K/8 w - - 0 1	0xeef8a3970a0fd3c3	white pawn on 7th (promotion ready)
+Qnbqkbnr/p1ppppp1/8/8/8/8/1PPPPPpP/RNBQKBNR b KQk - 0 5	0xbcdfc6d17f2631a5	after underpromotion path to a8=Q
+rnbq1rk1/ppp2ppp/3p1n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQK2R w KQ - 1 6	0xad0cfbf1da58b1fa	Italian with castled black
+rnbq1rk1/ppp1bpp1/4pn1p/3p2B1/2PP4/2N1PN2/PP3PPP/R2QKB1R w KQ - 0 7	0x60c9f6a8dbac59dc	QGD Orthodox
+r1bqkbnr/1pp2ppp/p1p5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5	0xfe1b9fe3aa435c85	Ruy Lopez Exchange
+8/8/8/8/8/8/p6K/8 b - - 0 1	0x09104897f73060f9	promotion FEN black to move
