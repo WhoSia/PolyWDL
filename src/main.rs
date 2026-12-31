@@ -454,6 +454,31 @@ fn default_manifest_path(book: &str) -> String {
     }
 }
 
+/// Apply one `build-book` tuning flag; `false` if `flag` is not one.
+fn parse_build_flag(
+    cfg: &mut BuildConfig,
+    args: &[String],
+    i: &mut usize,
+    flag: &str,
+) -> Result<bool, String> {
+    match flag {
+        "--tau" => cfg.weight.tau = parse_opt(args, i, "--tau")?,
+        "--cutoff-u" => cfg.weight.cutoff_delta_u = parse_opt(args, i, "--cutoff-u")?,
+        "--cutoff-cp" => cfg.weight.cutoff_delta_cp = parse_opt(args, i, "--cutoff-cp")?,
+        "--beta" => cfg.weight.beta = parse_opt(args, i, "--beta")?,
+        "--quant-sum" => cfg.weight.quant_sum = parse_opt(args, i, "--quant-sum")?,
+        "--multipv" => cfg.multipv = parse_opt(args, i, "--multipv")?,
+        "--max-ply" => cfg.max_ply = parse_opt(args, i, "--max-ply")?,
+        "--model" => cfg.weight.model = WdlModel::parse(next_arg(args, i)?)?,
+        "--min-depth" => cfg.min_depth = parse_opt(args, i, "--min-depth")?,
+        "--min-knodes" => cfg.min_knodes = parse_opt(args, i, "--min-knodes")?,
+        "--min-material" => cfg.min_material = parse_opt(args, i, "--min-material")?,
+        "--min-pieces" => cfg.min_pieces = parse_opt(args, i, "--min-pieces")?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
@@ -466,18 +491,7 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
             "-o" | "--out" => output = Some(next_arg(args, &mut i)?.to_string()),
             "--manifest" => manifest = Some(next_arg(args, &mut i)?.to_string()),
             "--sidecar" => sidecar = true,
-            "--tau" => cfg.weight.tau = parse_opt(args, &mut i, "--tau")?,
-            "--cutoff-u" => cfg.weight.cutoff_delta_u = parse_opt(args, &mut i, "--cutoff-u")?,
-            "--cutoff-cp" => cfg.weight.cutoff_delta_cp = parse_opt(args, &mut i, "--cutoff-cp")?,
-            "--beta" => cfg.weight.beta = parse_opt(args, &mut i, "--beta")?,
-            "--quant-sum" => cfg.weight.quant_sum = parse_opt(args, &mut i, "--quant-sum")?,
-            "--multipv" => cfg.multipv = parse_opt(args, &mut i, "--multipv")?,
-            "--max-ply" => cfg.max_ply = parse_opt(args, &mut i, "--max-ply")?,
-            "--model" => cfg.weight.model = WdlModel::parse(next_arg(args, &mut i)?)?,
-            "--min-depth" => cfg.min_depth = parse_opt(args, &mut i, "--min-depth")?,
-            "--min-knodes" => cfg.min_knodes = parse_opt(args, &mut i, "--min-knodes")?,
-            "--min-material" => cfg.min_material = parse_opt(args, &mut i, "--min-material")?,
-            "--min-pieces" => cfg.min_pieces = parse_opt(args, &mut i, "--min-pieces")?,
+            flag if parse_build_flag(&mut cfg, args, &mut i, flag)? => {}
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown argument '{other}'"))
             }
