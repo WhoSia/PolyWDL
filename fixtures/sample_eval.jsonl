@@ -1,0 +1,2 @@
+{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","evals":[{"pvs":[{"line":"e2e4 e7e5 g1f3","cp":19},{"line":"d2d4 d7d5 c2c4","cp":15},{"line":"g1f3 g8f6 d2d4","cp":14}]}]}
+{"fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1","evals":[{"pvs":[{"line":"e7e5 g1f3 b8c6","cp":22},{"line":"c7c6 d2d4 d7d5","cp":27},{"line":"c7c5 g1f3 d7d6","cp":32}]}]}
