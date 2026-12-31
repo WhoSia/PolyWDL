@@ -600,6 +600,13 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
         p2.dropped_entries,
         p2.max_ply_reached
     );
+    println!("{}", polywdl::book_stats::summary_line(&report.stats));
+    let t = &report.truncation;
+    println!(
+        "truncation: positions_with_cutoff={} delta_u_only={} delta_cp_only={} both={} \
+         short_multipv_positions={}",
+        t.positions_with_cutoff, t.delta_u_only, t.delta_cp_only, t.both, t.short_multipv_positions
+    );
     println!(
         "output: bytes={} sha256={} -> {}",
         report.bytes, report.book_sha256, output
