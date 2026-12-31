@@ -98,3 +98,64 @@ impl BookProfile {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn balanced_is_the_unchanged_v0_2_production_default() {
+        let mut cfg = BuildConfig::default();
+        BookProfile::parse("balanced").unwrap().apply(&mut cfg);
+        assert_eq!(cfg, BuildConfig::default());
+        assert_eq!(cfg.weight, crate::weighting::WeightConfig::production());
+    }
+
+    #[test]
+    fn parse_accepts_every_profile_name_case_insensitively() {
+        for p in PROFILES {
+            assert_eq!(BookProfile::parse(p.name).unwrap(), p);
+            assert_eq!(BookProfile::parse(&p.name.to_ascii_uppercase()).unwrap(), p);
+            assert_eq!(BookProfile::parse(&format!(" {} ", p.name)).unwrap(), p);
+        }
+        assert_eq!(BookProfile::catalogue().len(), PROFILES.len());
+    }
+
+    #[test]
+    fn parse_rejects_unknown_names_with_the_list() {
+        let err = BookProfile::parse("hyper").unwrap_err();
+        assert!(err.contains("unknown book profile 'hyper'"));
+        for p in PROFILES {
+            assert!(err.contains(p.name));
+        }
+    }
+
+    #[test]
+    fn every_profile_applies_and_validates() {
+        for p in PROFILES {
+            let mut cfg = BuildConfig::default();
+            p.apply(&mut cfg);
+            assert_eq!(cfg.weight.tau, p.tau);
+            assert_eq!(cfg.weight.cutoff_delta_u, p.cutoff_delta_u);
+            assert_eq!(cfg.weight.cutoff_delta_cp, p.cutoff_delta_cp);
+            assert_eq!(cfg.weight.beta, p.beta);
+            assert_eq!(cfg.multipv, p.multipv);
+            assert_eq!(cfg.max_ply, p.max_ply);
+            assert!(cfg.validate().is_ok(), "{} invalid", p.name);
+        }
+    }
+
+    #[test]
+    fn sharp_is_narrower_and_wide_is_broader_than_balanced() {
+        let b = BookProfile::parse("balanced").unwrap();
+        let s = BookProfile::parse("sharp").unwrap();
+        let w = BookProfile::parse("wide").unwrap();
+        let t = BookProfile::parse("tournament").unwrap();
+        assert!(s.tau < b.tau && s.cutoff_delta_u < b.cutoff_delta_u);
+        assert!(s.cutoff_delta_cp < b.cutoff_delta_cp);
+        assert!(w.tau > b.tau && w.cutoff_delta_u > b.cutoff_delta_u);
+        assert!(w.cutoff_delta_cp > b.cutoff_delta_cp && w.multipv > b.multipv);
+        assert!(w.max_ply > b.max_ply);
+        assert!(t.tau < b.tau && t.cutoff_delta_u < b.cutoff_delta_u);
+        assert!(t.max_ply <= b.max_ply);
+    }
+}
