@@ -1,9 +1,10 @@
 //! `book_profile` presets: named build parameter sets for `build-book`.
 //!
 //! Each preset fixes the weighting temperature, the blunder cutoffs, the
-//! popularity prior, MultiPV and the BFS depth. `balanced` is the v0.2
-//! production default unchanged; `sharp`, `wide` and `tournament` trade
-//! diversity against concentration.
+//! popularity prior, the optional top-k cap, MultiPV and the BFS depth.
+//! `balanced` is the v0.2 production default unchanged; `sharp`, `wide` and
+//! `tournament` trade diversity against concentration; `tier-s`, `tier-m`
+//! and `tier-l` are the v0.9 Tier rules (see `doe::tier`).
 
 use crate::build::BuildConfig;
 use crate::weighting::{DEFAULT_MAX_PLY, DEFAULT_MULTIPV};
@@ -17,12 +18,13 @@ pub struct BookProfile {
     pub cutoff_delta_u: f64,
     pub cutoff_delta_cp: i32,
     pub beta: f64,
+    pub top_k: Option<usize>,
     pub multipv: usize,
     pub max_ply: u32,
 }
 
 /// Every profile `--profile` accepts, in display order.
-pub const PROFILES: [BookProfile; 4] = [
+pub const PROFILES: [BookProfile; 7] = [
     BookProfile {
         name: "balanced",
         description: "v0.2 production default: tau 1.0, delta-u 5, delta-cp 150, MultiPV 5, max_ply 30",
@@ -30,6 +32,7 @@ pub const PROFILES: [BookProfile; 4] = [
         cutoff_delta_u: 5.0,
         cutoff_delta_cp: 150,
         beta: 0.0,
+        top_k: None,
         multipv: DEFAULT_MULTIPV,
         max_ply: DEFAULT_MAX_PLY,
     },
@@ -40,6 +43,7 @@ pub const PROFILES: [BookProfile; 4] = [
         cutoff_delta_u: 2.0,
         cutoff_delta_cp: 60,
         beta: 0.0,
+        top_k: None,
         multipv: 5,
         max_ply: 30,
     },
@@ -50,6 +54,7 @@ pub const PROFILES: [BookProfile; 4] = [
         cutoff_delta_u: 8.0,
         cutoff_delta_cp: 220,
         beta: 0.0,
+        top_k: None,
         multipv: 8,
         max_ply: 36,
     },
@@ -60,8 +65,42 @@ pub const PROFILES: [BookProfile; 4] = [
         cutoff_delta_u: 2.5,
         cutoff_delta_cp: 80,
         beta: 0.0,
+        top_k: None,
         multipv: 5,
         max_ply: 24,
+    },
+    BookProfile {
+        name: "tier-s",
+        description: "Tier S compact: delta-u 1.5, delta-cp 150, top-2 cap, tau 1.0, MultiPV 5, max_ply 30 (eval depth 14)",
+        tau: 1.0,
+        cutoff_delta_u: 1.5,
+        cutoff_delta_cp: 150,
+        beta: 0.0,
+        top_k: Some(2),
+        multipv: 5,
+        max_ply: 30,
+    },
+    BookProfile {
+        name: "tier-m",
+        description: "Tier M flagship: delta-u 5, delta-cp 150, top-3 cap, tau 1.0, MultiPV 5, max_ply 30 (eval depth 16)",
+        tau: 1.0,
+        cutoff_delta_u: 5.0,
+        cutoff_delta_cp: 150,
+        beta: 0.0,
+        top_k: Some(3),
+        multipv: 5,
+        max_ply: 30,
+    },
+    BookProfile {
+        name: "tier-l",
+        description: "Tier L community: same rule as tier-m (delta-u 5, top-3), eval depth 16 -> 18, distributed grid",
+        tau: 1.0,
+        cutoff_delta_u: 5.0,
+        cutoff_delta_cp: 150,
+        beta: 0.0,
+        top_k: Some(3),
+        multipv: 5,
+        max_ply: 30,
     },
 ];
 
@@ -88,6 +127,7 @@ impl BookProfile {
         cfg.weight.cutoff_delta_u = self.cutoff_delta_u;
         cfg.weight.cutoff_delta_cp = self.cutoff_delta_cp;
         cfg.weight.beta = self.beta;
+        cfg.weight.top_k = self.top_k;
         cfg.multipv = self.multipv;
         cfg.max_ply = self.max_ply;
     }
@@ -138,10 +178,34 @@ mod tests {
             assert_eq!(cfg.weight.cutoff_delta_u, p.cutoff_delta_u);
             assert_eq!(cfg.weight.cutoff_delta_cp, p.cutoff_delta_cp);
             assert_eq!(cfg.weight.beta, p.beta);
+            assert_eq!(cfg.weight.top_k, p.top_k);
             assert_eq!(cfg.multipv, p.multipv);
             assert_eq!(cfg.max_ply, p.max_ply);
             assert!(cfg.validate().is_ok(), "{} invalid", p.name);
         }
+    }
+
+    #[test]
+    fn tier_profiles_carry_the_top_k_cap_and_the_other_profiles_do_not() {
+        let s = BookProfile::parse("tier-s").unwrap();
+        assert_eq!(
+            (s.cutoff_delta_u, s.cutoff_delta_cp, s.top_k),
+            (1.5, 150, Some(2))
+        );
+        let m = BookProfile::parse("tier-m").unwrap();
+        assert_eq!(
+            (m.cutoff_delta_u, m.cutoff_delta_cp, m.top_k),
+            (5.0, 150, Some(3))
+        );
+        let l = BookProfile::parse("tier-l").unwrap();
+        assert_eq!((l.cutoff_delta_u, l.top_k), (5.0, Some(3)));
+        for name in ["balanced", "sharp", "wide", "tournament"] {
+            assert_eq!(BookProfile::parse(name).unwrap().top_k, None);
+        }
+        let mut cfg = BuildConfig::default();
+        s.apply(&mut cfg);
+        assert_eq!(cfg.weight.top_k, Some(2));
+        assert_eq!(cfg.weight.cutoff_delta_u, 1.5);
     }
 
     #[test]
