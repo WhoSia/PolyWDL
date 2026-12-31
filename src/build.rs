@@ -857,6 +857,9 @@ mod tests {
             "\"multipv\": 5",
             "\"max_ply\": 30",
             "\"quant_sum\": 65000",
+            "\"profile\": null",
+            "\"truncation\": {",
+            "\"short_multipv_positions\": 42",
             "\"lines_read\": 49",
             "\"positions_accepted\": 48",
             "\"book_positions\": 44",
@@ -876,5 +879,29 @@ mod tests {
             report.input_sha256,
             crate::sha256::sha256_hex(FIXTURE.as_bytes())
         );
+    }
+
+    #[test]
+    fn truncation_summary_stats_and_profile_are_reported() {
+        let cfg = BuildConfig {
+            profile: Some("balanced".to_string()),
+            ..BuildConfig::default()
+        };
+        let (entries, report) = build_fixture(&cfg);
+        let t = report.truncation;
+        assert_eq!(t.positions_with_cutoff, 3);
+        assert_eq!(t.both, 3);
+        assert_eq!(t.delta_u_only, 0);
+        assert_eq!(t.delta_cp_only, 0);
+        assert_eq!(t.short_multipv_positions, 42);
+        assert_eq!(report.stats.positions, 44);
+        assert_eq!(report.stats.entries, entries.len());
+        assert_eq!(report.stats.unreachable_positions, 0);
+        assert_eq!(report.stats.max_depth, 17);
+        assert!(report.stats.entropy_mean_all > 0.0);
+        let json = manifest_json(&report);
+        assert!(json.contains("\"profile\": \"balanced\""), "{json}");
+        assert!(json.contains("\"positions_with_cutoff\": 3"), "{json}");
+        assert!(json.contains("\"delta_cp_only\": 0"), "{json}");
     }
 }
