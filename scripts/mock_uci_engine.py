@@ -22,7 +22,8 @@ def search(board, mode, multipv, depth):
         for rank, move in enumerate(moves, 1):
             score = "mate 2" if mode == "mate" and rank == 1 else f"cp {100 - 10 * rank}"
             uci = "a1a1" if mode == "illegal" else move.uci()
-            print(f"info depth {d} multipv {rank} score {score} nodes {d * 1000} pv {uci}")
+            wdl = "wdl 500 400 100"
+            print(f"info depth {d} multipv {rank} score {score} {wdl} nodes {d * 1000} pv {uci}")
     if mode == "bounds":
         # A deeper, unfinished iteration that must not be reported.
         print(f"info depth {depth + 1} multipv 1 score cp 999 lowerbound pv {moves[0].uci()}")
@@ -39,6 +40,7 @@ def main():
         if words[0] == "uci":
             print("id name MockEngine")
             print("option name MultiPV type spin default 1 min 1 max 500")
+            print("option name UCI_ShowWDL type check default false")
             print("uciok")
         elif words[0] == "isready":
             print("readyok")
