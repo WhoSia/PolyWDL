@@ -55,12 +55,16 @@ impl Grid {
             return Err("unknown manifest schema".to_string());
         }
         let engine = child(&manifest, "engine")?;
-        let (Some(Json::Arr(hashes)), Some(Json::Arr(shards))) =
-            (engine.get("sha256"), manifest.get("shards"))
-        else {
-            return Err("manifest lacks engine.sha256 or shards".to_string());
+        // A list of hashes, or a {platform: hash} map.
+        let hashes: Vec<&Json> = match engine.get("sha256") {
+            Some(Json::Arr(list)) => list.iter().collect(),
+            Some(Json::Obj(map)) => map.values().collect(),
+            _ => Vec::new(),
         };
-        let accepted = hashes.iter().filter_map(|h| match h {
+        let Some(Json::Arr(shards)) = manifest.get("shards") else {
+            return Err("manifest lacks shards".to_string());
+        };
+        let accepted = hashes.into_iter().filter_map(|h| match h {
             Json::Str(s) => Some(s.clone()),
             _ => None,
         });
