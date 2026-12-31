@@ -9,11 +9,13 @@
 //! * [`polyglot`] — 16-byte big-endian entry and move codec.
 //! * [`book`] — strict ordered writer, in-memory reader, binary-search lookup.
 //! * [`eval`] — Lichess eval JSONL selection and the `build-sample` pipeline.
+//! * [`sha256`] — minimal SHA-256 for the deterministic build manifest.
 
 pub mod book;
 pub mod eval;
 pub mod fen;
 pub mod polyglot;
+pub mod sha256;
 pub mod wdl;
 pub mod weighting;
 pub mod zobrist;
