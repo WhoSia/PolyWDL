@@ -20,6 +20,7 @@ pub mod fen;
 pub mod movegen;
 pub mod openings;
 pub mod plan;
+pub mod plan_json;
 pub mod polyglot;
 pub mod san;
 pub mod sha256;
