@@ -1,32 +1,56 @@
-# Design: `build-book` source modes
+# `build-book` source modes
 
-**Not implemented.** `build-book` today reads Lichess-schema JSONL and knows
-nothing about sources. Verified shards cannot be fed to it directly yet.
+Since 0.7.0 `build-book` can read verified shards of the compute grid.
 
-## Flags
+```bash
+polywdl build-book --shards . -o book.bin
+polywdl build-book --shards . --source-mode pinned-plus-lichess-prior -o book.bin
+```
 
-| flag | positions used |
+`--shards <ROOT>` is a directory holding `tasks/shards/` and `grid/`. It can be
+repeated, and cannot be combined with an input JSONL. Plain Lichess JSONL input
+works as before.
+
+| `--source-mode` | positions used |
 |---|---|
-| `--only-pinned` (default for shard input) | `pinned_sf` from verified shards |
-| `--allow-lichess-prior` | the same, plus `lichess_cloud` for keys without a pinned record |
+| `pinned-only` (default) | `pinned_sf` from verified shards |
+| `pinned-plus-lichess-prior` | the same, plus `grid/priors/*.jsonl` for keys without a pinned record |
 
-The flags exclude each other. Plain Lichess JSONL keeps today's behaviour.
+## What is read
 
-## Rules
+- A submission is read only through its receipt in `grid/verified/`. The
+  builder checks the manifest, task file and submission hashes, then every
+  record again (fields, key, legal moves, engine pin, depth, line count).
+  A mismatch stops the build.
+- Submissions without a receipt are not opened. They are only counted.
+- All roots must pin the same engine name and version, or the build stops.
 
-1. Shard records are read only if their receipt is valid.
-2. `pinned_sf` always wins over `lichess_cloud` for the same key, whatever the
-   depth and whatever the input order. So priors cannot rely on the current
-   "first accepted record wins" rule: pinned input must be loaded first.
-3. A prior needs `depth >= 14` and 5 lines (all legal moves if fewer).
-4. Two engine names or versions among pinned records stop the build
-   (`--strict-engine`, default).
-5. The manifest and sidecar record positions per source and the pinned engine.
-   The `.bin` stays plain Polyglot.
-6. Conversion keeps `move`, `cp`/`mate`, `depth` and `nodes / 1000`. `eval_wdl`
-   is not used for weights.
+## Priority
 
-## Tests needed before it ships
+1. `pinned_sf` always wins over `lichess_cloud` for the same key.
+2. Among `pinned_sf` records: higher `depth`, then higher `nodes`, then the
+   lexicographically smallest record line. Root order does not matter.
+3. A prior is used only with `depth >= lichess_min_depth` and
+   `min(lichess_min_mpv, legal moves)` distinct lines (manifest values, 14 and
+   5 by default; the largest across roots). Others are skipped and counted.
+   A damaged prior file stops the build.
+4. Among usable priors of one key the order of rule 2 applies, with unknown
+   `nodes` ranked as 0.
 
-Priority in both input orders, shallow prior rejected, mixed engine rejected,
-missing or stale receipt, and the same `.bin` hash for the same inputs.
+## Output
+
+The `.bin` stays plain Polyglot. The manifest, and the sidecar with `--sidecar`,
+get a `sources` object: mode, pinned engine, positions per source and skip
+counts. `--selected-out <FILE>` writes the chosen records verbatim, so unknown
+values stay `null`.
+
+For weighting only `move`, `cp`/`mate`, `depth` and `nodes / 1000` are used.
+Unknown `nodes` count as 0 knodes, so `--min-knodes` drops those priors.
+`eval_wdl` is not used.
+
+## Limits
+
+- A receipt shows that `verify_shard.py --strict-engine` passed on someone's
+  machine. It is not signed and does not prove the engine really ran.
+- One receipt per shard per root: a second submission for a shard is compared
+  only when it sits in another root.
