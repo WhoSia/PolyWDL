@@ -1,14 +1,16 @@
 //! `build-book` input from grid roots: verified shards, optionally priors.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use crate::json_fields::int;
+use crate::shard_ban::{apply, ban_set, recorded, Policy};
 use crate::shard_collect::collect;
-use crate::shard_manifest::{files, read, Grid};
+use crate::shard_manifest::Grid;
+use crate::shard_priors::add_priors;
 use crate::shard_record::Record;
 pub use crate::shard_report::SourceReport;
-use crate::shard_select::{lichess_line, select, usable_prior, SourceMode};
+use crate::shard_select::{lichess_line, select, SourceMode};
 
 pub struct ShardInput {
     /// Lichess-schema JSONL in key order.
@@ -24,8 +26,21 @@ pub fn load(roots: &[PathBuf], mode: SourceMode) -> Result<ShardInput, String> {
 
 /// Like `load`; with `require`, shards without a passed spot-check stay out.
 pub fn load_with(roots: &[PathBuf], mode: SourceMode, require: bool) -> Result<ShardInput, String> {
+    let policy = Policy {
+        require_spot_check: require,
+        ..Policy::default()
+    };
+    load_policy(roots, mode, policy)
+}
+
+/// Like `load`, admitting shards under `policy`.
+pub fn load_policy(
+    roots: &[PathBuf],
+    mode: SourceMode,
+    policy: Policy,
+) -> Result<ShardInput, String> {
     let mut report = SourceReport::default();
-    let mut records: Vec<Record> = Vec::new();
+    let (mut per_root, mut banned) = (Vec::new(), BTreeSet::new());
     let (mut min_depth, mut min_mpv) = (0, 0);
     let grids = roots
         .iter()
@@ -40,7 +55,18 @@ pub fn load_with(roots: &[PathBuf], mode: SourceMode, require: bool) -> Result<S
         }
         min_depth = min_depth.max(int(&grid.params, "lichess_min_depth")?);
         min_mpv = min_mpv.max(int(&grid.params, "lichess_min_mpv")?);
-        records.extend(collect(grid, index, require, &mut report)?);
+        recorded(&grid.root, &mut banned)?;
+        per_root.push(collect(
+            grid,
+            index,
+            policy.require_spot_check,
+            &mut report,
+        )?);
+    }
+    ban_set(&mut banned, &report.spot_check.failed_by, policy);
+    let mut records: Vec<Record> = Vec::new();
+    for (index, found) in per_root.into_iter().enumerate() {
+        records.extend(apply(index, found, &banned, &mut report.quarantined));
     }
     report.engine = grids.first().ok_or("no grid root")?.engine.clone();
     let mut pinned: HashMap<u64, usize> = HashMap::new();
@@ -49,23 +75,8 @@ pub fn load_with(roots: &[PathBuf], mode: SourceMode, require: bool) -> Result<S
     }
     report.pinned_extra_records = records.len() - pinned.len();
     if mode == SourceMode::PinnedPlusLichessPrior {
-        for grid in &grids {
-            for path in files(&grid.root.join("grid/priors"), ".jsonl")? {
-                for (number, line) in read(&path)?.lines().enumerate() {
-                    let fail = |e| format!("{} line {}: {e}", path.display(), number + 1);
-                    let record = Record::parse(line).map_err(fail)?;
-                    if record.pinned {
-                        return Err(fail("a prior must be lichess_cloud".to_string()));
-                    }
-                    if !usable_prior(&record, min_depth, min_mpv) {
-                        report.priors_below_threshold += 1;
-                        continue;
-                    }
-                    report.priors_shadowed += usize::from(pinned.contains_key(&record.key));
-                    records.push(record);
-                }
-            }
-        }
+        let floor = (min_depth, min_mpv);
+        add_priors(&grids, &mut records, &pinned, floor, &mut report)?;
     }
     let chosen = select(&records);
     if chosen.is_empty() {
