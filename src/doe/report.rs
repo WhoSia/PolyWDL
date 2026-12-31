@@ -1,7 +1,7 @@
 //! Plan JSONL lines and the summary JSON document of `plan-doe` (v0.9).
 
 use crate::doe::evalmap::EvalMap;
-use crate::doe::expand::{PlanReport, PlanStep, StepStatus};
+use crate::doe::expand::{PlanReport, PlanStep, StepStatus, TaskRow};
 
 /// Schema identifier of the summary document.
 pub const DOE_SCHEMA: &str = "polywdl.doe.v1";
@@ -45,6 +45,23 @@ pub fn plan_line(step: &PlanStep) -> String {
 /// All plan lines in rank order.
 pub fn plan_jsonl(report: &PlanReport) -> String {
     report.steps.iter().map(plan_line).collect()
+}
+
+/// One frontier task line: a pending position ready for `plan_shards.py`.
+pub fn task_line(task: &TaskRow) -> String {
+    format!(
+        "{{\"key\":\"{:016x}\",\"fen\":\"{}\",\"ply\":{},\"r_dag\":{},\"priority\":{}}}\n",
+        task.key,
+        task.fen,
+        task.ply,
+        e10(task.r_dag),
+        e10(task.priority)
+    )
+}
+
+/// All pending frontier tasks in plan order.
+pub fn tasks_jsonl(report: &PlanReport) -> String {
+    report.tasks.iter().map(task_line).collect()
 }
 
 /// Deterministic summary JSON (`polywdl.doe.v1`).
