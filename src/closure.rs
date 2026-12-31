@@ -153,3 +153,79 @@ fn rescale_overflow(moves: &mut [(u16, u32)]) -> bool {
 }
 
 /// Close and normalize a book: keep only reachable, legal entries.
+pub fn close_book(entries: &[Entry], max_ply: Option<u32>) -> (Vec<Entry>, ClosureStats) {
+    let mut groups: HashMap<u64, Vec<Entry>> = HashMap::new();
+    for e in entries {
+        groups.entry(e.key).or_default().push(*e);
+    }
+    let mut stats = ClosureStats {
+        input_entries: entries.len(),
+        input_positions: groups.len(),
+        ..ClosureStats::default()
+    };
+    let start = Position::start();
+    let mut visited: HashSet<u64> = HashSet::from([start.zobrist()]);
+    let mut queue: VecDeque<(Position, u32)> = VecDeque::from([(start, 0)]);
+    let mut out: Vec<Entry> = Vec::new();
+    let mut emitted: HashSet<u64> = HashSet::new();
+    let mut boundary: HashSet<u64> = HashSet::new();
+    while let Some((pos, depth)) = queue.pop_front() {
+        let key = pos.zobrist();
+        let Some(group) = groups.get(&key) else {
+            continue;
+        };
+        if max_ply.is_some_and(|m| depth >= m) {
+            boundary.insert(key);
+            continue;
+        }
+        let (mut merged, duplicates) = merge_moves(group);
+        stats.merged_duplicate_entries += duplicates;
+        if rescale_overflow(&mut merged) {
+            stats.rescaled_positions += 1;
+        }
+        let before = out.len();
+        for &(mv, w) in &merged {
+            match pos.apply_polyglot(mv) {
+                Ok(child) => {
+                    out.push(Entry::new(key, mv, w as u16));
+                    let child_key = child.zobrist();
+                    if visited.contains(&child_key) {
+                        stats.transposition_edges += 1;
+                    } else {
+                        let d = depth + 1;
+                        visited.insert(child_key);
+                        stats.max_depth = stats.max_depth.max(d);
+                        queue.push_back((child, d));
+                    }
+                }
+                Err(_) => stats.dropped_illegal_entries += 1,
+            }
+        }
+        if out.len() > before {
+            emitted.insert(key);
+        } else {
+            stats.dropped_illegal_positions += 1;
+        }
+    }
+    out.sort_by(|a, b| {
+        a.key
+            .cmp(&b.key)
+            .then(b.weight.cmp(&a.weight))
+            .then(a.mv.cmp(&b.mv))
+    });
+    stats.output_entries = out.len();
+    stats.output_positions = emitted.len();
+    for (key, group) in &groups {
+        if emitted.contains(key) {
+            continue;
+        }
+        if boundary.contains(key) {
+            stats.dropped_beyond_max_ply_positions += 1;
+            stats.dropped_beyond_max_ply_entries += group.len();
+        } else if !visited.contains(key) {
+            stats.dropped_unreachable_positions += 1;
+            stats.dropped_unreachable_entries += group.len();
+        }
+    }
+    (out, stats)
+}
