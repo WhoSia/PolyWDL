@@ -18,6 +18,7 @@ pub mod build;
 pub mod coverage;
 pub mod eval;
 pub mod fen;
+pub mod json;
 pub mod movegen;
 pub mod openings;
 pub mod plan;
