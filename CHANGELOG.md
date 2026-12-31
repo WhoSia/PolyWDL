@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0
+
+- `polywdl close`: reachability closure and normalization of any book
+  (drops unreachable keys and illegal moves, merges duplicate moves,
+  rescales sums above 65,535 to 65,000, sorts entries).
+- `polywdl book-stats`: branching, Shannon entropy, depth and reachability
+  diagnostics, text and JSON. `build-book` prints the same `stats:` line and
+  a `truncation:` line (Δu / Δcp cutoff, short MultiPV).
+- `--profile balanced|sharp|wide|tournament` for `build-book`; the profile
+  name and truncation counts are recorded in the manifest.
+- `scripts/bench_vs_gmopenings.py` head-to-head benchmark and
+  `docs/BENCH_VS_GMOPENINGS.md`; first pinned Stockfish 19 real build.
+- A unit test pins the `sf_19` WDL coefficients against `src/uci.cpp`.
+
+Plain JSONL builds and their `.bin` output are unchanged (balanced is the
+default).
+
 ## 0.7.0
 
 - `build-book --shards <ROOT>` reads verified grid shards.
