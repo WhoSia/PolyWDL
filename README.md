@@ -280,6 +280,23 @@ benchmark [docs/DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md).
 shard builds leave out what fails. It catches bulk fabrication, not a few
 targeted changes: see `docs/SPOT_CHECK.md`.
 
+## v0.9.2: merge the server's 15 shards
+
+On the machine that holds the verified grid (PowerShell, needs `git` and
+`cargo`; 15 shards, 5,573 positions, computed with the Windows sf_19 build):
+
+```powershell
+cd C:\POLYWDL\repo; git pull --ff-only; cargo run --release -- build-book --shards C:\POLYWDL\grid --source-mode pinned-only -o C:\POLYWDL\polywdl_sf19_15shards.bin
+```
+
+Do not re-plan that grid: its receipts name the current manifest. Do not add
+`--require-spot-check`: these shards have no audit, so all would be left out.
+Positions not reachable from the start position are dropped, so the book can
+hold fewer than 5,573.
+
+`--quarantine-contributor` and the planned effect of a stricter default are in
+`docs/SPOT_CHECK.md`.
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
