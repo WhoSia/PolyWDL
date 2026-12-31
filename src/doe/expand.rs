@@ -32,6 +32,16 @@ pub struct PlanStep {
     pub entries: usize,
 }
 
+/// One pending frontier position as an evaluation task (FEN included).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskRow {
+    pub key: u64,
+    pub fen: String,
+    pub ply: u32,
+    pub priority: f64,
+    pub r_dag: f64,
+}
+
 /// Whole-run counters and reach diagnostics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanSummary {
@@ -80,6 +90,8 @@ impl PlanSummary {
 pub struct PlanReport {
     pub config: DoeConfig,
     pub steps: Vec<PlanStep>,
+    /// The pending steps with their FEN, in the same order (frontier tasks).
+    pub tasks: Vec<TaskRow>,
     pub summary: PlanSummary,
 }
 
@@ -89,6 +101,7 @@ pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), 
     let mut dag = ReachDag::new();
     let mut heap = DoeHeap::new();
     heap.push(dag.insert_root(START_POSITION_KEY, cfg));
+    dag.set_fen(START_POSITION_KEY, Position::start().to_fen_fields());
     let mut steps: Vec<PlanStep> = Vec::new();
     let mut evaluated = 0usize;
     let mut entries_emitted = 0usize;
@@ -122,11 +135,15 @@ pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), 
         let mut edges: Vec<ChildEdge> = Vec::with_capacity(outcome.moves.len());
         for m in &outcome.moves {
             match position.apply_polyglot(m.mv) {
-                Ok(child) => edges.push(ChildEdge {
-                    mv: m.mv,
-                    key: child.zobrist(),
-                    q: m.weight as f64 / cfg.weight.quant_sum as f64,
-                }),
+                Ok(child) => {
+                    let key = child.zobrist();
+                    dag.set_fen(key, child.to_fen_fields());
+                    edges.push(ChildEdge {
+                        mv: m.mv,
+                        key,
+                        q: m.weight as f64 / cfg.weight.quant_sum as f64,
+                    });
+                }
                 Err(_) => illegal_dropped += 1,
             }
         }
@@ -163,6 +180,17 @@ pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), 
             entries: 0,
         });
     }
+    let tasks: Vec<TaskRow> = pending
+        .iter()
+        .take(cfg.max_tasks)
+        .map(|item| TaskRow {
+            key: item.key,
+            fen: dag.fen(item.key).unwrap_or_default().to_string(),
+            ply: item.ply,
+            priority: item.priority,
+            r_dag: dag.nodes.get(&item.key).map(|n| n.r).unwrap_or(0.0),
+        })
+        .collect();
     let summary = summarize(
         &dag,
         cfg,
@@ -179,6 +207,7 @@ pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), 
         PlanReport {
             config: cfg.clone(),
             steps,
+            tasks,
             summary,
         },
         dag,
