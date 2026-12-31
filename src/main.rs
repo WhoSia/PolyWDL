@@ -3,6 +3,8 @@
 //! Commands: `wdl`, `hash`, `stats`, `build-sample`, `build-book`,
 //! `seed-openings`, `plan-stockfish`, `coverage`.
 
+mod cli_audit;
+mod cli_audit_plan;
 mod cli_coverage;
 mod cli_doe;
 mod cli_openings;
@@ -50,7 +52,10 @@ USAGE:
         [--max-evals N] [--max-tasks N] [--profile <NAME>] [build-book tuning flags]
     polywdl tiers [--json]
     polywdl build-book --shards <ROOT>... -o <BOOK.bin> [--selected-out <FILE>]
-        [--source-mode pinned-only|pinned-plus-lichess-prior]
+        [--source-mode pinned-only|pinned-plus-lichess-prior] [--require-spot-check]
+    polywdl spot-check plan --root <ROOT> --shard <ID> --submission <NAME>
+        --seed <HEX32+> -o <TASKS.jsonl> [--epsilon 0.02] [--gap-cp 150] [--blunder-cp 150]
+    polywdl spot-check verify --root <ROOT> --shard <ID>
     polywdl book-stats <BOOK.bin> [--json <OUT.json>]
     polywdl close <BOOK.bin> -o <OUT.bin> [--max-ply N] [--json <STATS.json>]
     polywdl seed-openings <ECO.tsv>... -o <QUEUE.jsonl> [--max-ply 30]
@@ -95,6 +100,7 @@ fn main() -> ExitCode {
         "seed-openings" => cli_openings::cmd_seed_openings(&args[1..]),
         "plan-stockfish" => cli_openings::cmd_plan_stockfish(&args[1..]),
         "coverage" => cli_coverage::cmd_coverage(&args[1..]),
+        "spot-check" => cli_audit::cmd_spot_check(&args[1..]),
         "close" => cli_v08::cmd_close(&args[1..]),
         "book-stats" => cli_v08::cmd_book_stats(&args[1..]),
         "plan-doe" => cli_doe::cmd_plan_doe(&args[1..]),
