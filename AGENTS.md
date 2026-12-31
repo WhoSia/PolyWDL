@@ -36,6 +36,8 @@ or secrets.
   `scripts/commit_submission.py`, `spot_recheck.py`, `test_spot_check.py`
 - v0.9.2 contributor ban and engine pins: `src/shard_ban.rs`,
   `profiles/engine_pins.json`, `tests/shard_ban.rs`, `tests/engine_pins.rs`
+- v0.9.3 frontier tasks: `docs/FRONTIER_TASKS_V0_9_3.md`, `plan-doe --tasks`,
+  `scripts/plan_shards.py --keep-order`, `scripts/test_plan_shards.py`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
