@@ -72,3 +72,77 @@ impl Default for DoeConfig {
             max_tasks: 0,
             depth: 14,
             b_hat: DEFAULT_B_HAT,
+            gamma: DEFAULT_GAMMA,
+            c_override: None,
+            order: Order::Doe,
+        }
+    }
+}
+
+impl DoeConfig {
+    /// Expected evaluation cost `C`: the SF19 bench median for `depth`, or the
+    /// explicit override.
+    pub fn cost(&self) -> f64 {
+        if let Some(c) = self.c_override {
+            return c;
+        }
+        match self.depth {
+            14 => BENCH_NODES_D14,
+            16 => BENCH_NODES_D16,
+            18 => BENCH_NODES_D18,
+            _ => 1.0,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        self.weight.validate()?;
+        if self.multipv == 0 {
+            return Err("multipv must be >= 1".to_string());
+        }
+        if self.gamma <= 0.0 || self.gamma > 1.0 || self.gamma.is_nan() {
+            return Err(format!("gamma must be in (0, 1] (got {})", self.gamma));
+        }
+        if self.b_hat <= 0.0 || self.b_hat.is_nan() {
+            return Err(format!("b must be > 0 (got {})", self.b_hat));
+        }
+        if self.c_override.is_some_and(|c| c <= 0.0 || c.is_nan()) {
+            return Err("c must be > 0".to_string());
+        }
+        Ok(())
+    }
+
+    /// `I(v) = R_dag(v) * B * gamma^ply / C`; the BFS baseline orders by `-ply`.
+    pub fn priority(&self, r_dag: f64, ply: u32) -> f64 {
+        match self.order {
+            Order::Bfs => -(ply as f64),
+            Order::Doe => r_dag * self.b_hat * self.gamma.powi(ply as i32) / self.cost(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_is_the_v0_2_weighting_at_depth_14() {
+        let cfg = DoeConfig::default();
+        assert_eq!(cfg.weight, WeightConfig::default());
+        assert_eq!(cfg.multipv, 5);
+        assert_eq!(cfg.max_ply, 30);
+        assert_eq!(cfg.max_evals, None);
+        assert_eq!(cfg.max_tasks, 0);
+        assert_eq!(cfg.depth, 14);
+        assert_eq!(cfg.b_hat, 4.23);
+        assert_eq!(cfg.gamma, 1.0);
+        assert_eq!(cfg.order, Order::Doe);
+        assert_eq!(cfg.cost(), 302_321.0);
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn priority_is_r_times_b_over_c_with_optional_depth_discount() {
+        let cfg = DoeConfig::default();
+        let i0 = cfg.priority(1.0, 0);
+        assert!((i0 - 4.23 / 302_321.0).abs() < 1e-15);
+        assert!((cfg.priority(0.5, 2) - 0.5 * i0).abs() < 1e-15);
