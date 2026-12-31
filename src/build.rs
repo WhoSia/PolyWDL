@@ -484,7 +484,8 @@ pub fn manifest_json(report: &BuildReport) -> String {
          \x20   \"min_depth\": {mindepth},\n\
          \x20   \"min_knodes\": {minknodes},\n\
          \x20   \"min_material\": {minmat},\n\
-         \x20   \"min_pieces\": {minpieces}\n\
+         \x20   \"min_pieces\": {minpieces},\n\
+         \x20   \"profile\": {profile}\n\
          \x20 }},\n\
          \x20 \"input\": {{\n\
          \x20   \"lines_read\": {lines_read},\n\
@@ -510,6 +511,13 @@ pub fn manifest_json(report: &BuildReport) -> String {
          \x20   \"max_ply_reached\": {max_ply_reached},\n\
          \x20   \"depth_histogram\": {hist}\n\
          \x20 }},\n\
+         \x20 \"truncation\": {{\n\
+         \x20   \"positions_with_cutoff\": {cut_pos},\n\
+         \x20   \"delta_u_only\": {cut_u},\n\
+         \x20   \"delta_cp_only\": {cut_cp},\n\
+         \x20   \"both\": {cut_both},\n\
+         \x20   \"short_multipv_positions\": {short_mpv}\n\
+         \x20 }},\n\
          \x20 \"output\": {{\n\
          \x20   \"bytes\": {bytes},\n\
          \x20   \"sha256\": \"{book_sha}\"\n\
@@ -530,6 +538,15 @@ pub fn manifest_json(report: &BuildReport) -> String {
         minknodes = c.min_knodes,
         minmat = c.min_material,
         minpieces = c.min_pieces,
+        profile = match &c.profile {
+            Some(p) => format!("\"{p}\""),
+            None => "null".to_string(),
+        },
+        cut_pos = report.truncation.positions_with_cutoff,
+        cut_u = report.truncation.delta_u_only,
+        cut_cp = report.truncation.delta_cp_only,
+        cut_both = report.truncation.both,
+        short_mpv = report.truncation.short_multipv_positions,
         lines_read = p1.lines_read,
         blank_lines = p1.blank_lines,
         lines_skipped = p1.lines_skipped,
