@@ -23,6 +23,15 @@ class EnginePinsTest(unittest.TestCase):
         for value in sha.values():
             self.assertRegex(value, r"^[0-9a-f]{64}$")
 
+    def test_the_windows_pin_is_the_official_sf_19_exe(self):
+        pins = grid.read_json(PINS)
+        self.assertEqual((pins["name"], pins["version"]), ("Stockfish 19", "19"))
+        self.assertEqual(
+            pins["sha256"]["windows"],
+            "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0",
+        )
+        self.assertNotEqual(pins["sha256"]["linux"], pins["sha256"]["windows"])
+
     def test_planning_from_the_pin_file_writes_the_platform_map(self):
         with tempfile.TemporaryDirectory() as root:
             queue = os.path.join(root, "queue.jsonl")
