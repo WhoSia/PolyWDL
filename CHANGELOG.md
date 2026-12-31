@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0
+
+- `polywdl plan-doe`: drop-out expansion priority queue over an eval JSONL
+  stream. `I(v) = R_dag(v) * B / C * gamma^ply` with the SF19 bench costs
+  (d14/d16/d18), `--b`, `--gamma`, `--c`, `--order doe|bfs`, `--max-evals`,
+  `--max-tasks`; plan JSONL (`-o`) and summary JSON (`--summary`, schema
+  `polywdl.doe.v1`).
+- Transposition DAG reach merge: one node per Polyglot key, `R_dag` is the
+  normalized sum over all book paths; an already evaluated key is reused at
+  cost 0 (`evaluated_keys`) by propagating the delta through its edges; a
+  same-key edge on another ply (repetition) is skipped.
+- Tier S / M / L presets (`profiles/tier_profiles.json`, `polywdl tiers`)
+  and `--profile tier-s|tier-m|tier-l` for `plan-doe` and `build-book`;
+  new `--top-k N` cap (cap counts in `truncation.cap_only`, `params.top_k`).
+- `docs/V0_9_DOE_AND_TIERS.md` guide and `docs/DOE_DAG_V09_BENCHMARK.md`
+  (DOE vs BFS on the pinned SF19 eval set, Tier vs GMopenings).
+
+Builds without `--top-k` and the default profiles are byte-identical to 0.8.
+
 ## 0.8.0
 
 - `polywdl close`: reachability closure and normalization of any book
