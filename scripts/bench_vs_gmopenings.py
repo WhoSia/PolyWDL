@@ -164,3 +164,53 @@ def distribution(entries):
     }
 
 
+def reach_metrics(by_key):
+    """BFS-free DFS walk with python-chess: reachability, depth, transpositions.
+
+    Returns None without python-chess.
+    """
+    try:
+        import chess
+        import chess.polyglot
+    except ImportError:
+        return None
+    board = chess.Board()
+    start_key = chess.polyglot.zobrist_hash(board)
+    visited = {start_key: 0}
+    first_parent = {start_key: None}
+    multi_parent = set()
+    depth_hist = collections.Counter({0: 1})
+    reach_branch = collections.Counter()
+    illegal = 0
+    transposition_edges = 0
+    max_depth = 0
+    leaves = 0
+
+    def children_of(key):
+        out = []
+        for raw, weight in by_key.get(key, []):
+            mv = audit.raw_to_move(board, raw)
+            out.append((mv, raw, board.is_legal(mv)))
+        return out
+
+    root_kids = children_of(start_key)
+    reach_branch[len(root_kids)] += 1
+    frames = [[start_key, 0, root_kids, 0]]
+    expanded = {start_key}
+    while frames:
+        frame = frames[-1]
+        key, depth, kids, idx = frame
+        if idx >= len(kids):
+            frames.pop()
+            if frames:
+                board.pop()
+            continue
+        frame[3] += 1
+        mv, raw, legal = kids[idx]
+        if not legal:
+            illegal += 1
+            continue
+        board.push(mv)
+        child_key = chess.polyglot.zobrist_hash(board)
+        if child_key in visited:
+            transposition_edges += 1
