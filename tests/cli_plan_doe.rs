@@ -127,6 +127,47 @@ fn cli_plan_doe_accepts_bfs_order_and_the_tier_profile() {
     assert!(!bad.status.success());
 }
 
+fn field<'a>(row: &'a str, name: &str) -> &'a str {
+    let pat = format!("\"{name}\":");
+    let rest = &row[row.find(&pat).unwrap() + pat.len()..];
+    rest.strip_prefix('"')
+        .unwrap_or(rest)
+        .split(['"', ',', '}'])
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn cli_plan_doe_exports_pending_frontier_tasks_with_fens() {
+    let bin = env!("CARGO_BIN_EXE_polywdl");
+    let tasks = temp_dir("plan_tasks").join("tasks.jsonl");
+    let args = [
+        "plan-doe",
+        FIXTURE,
+        "--max-evals",
+        "5",
+        "--max-tasks",
+        "2",
+        "--tasks",
+    ];
+    let out = Command::new(bin).args(args).arg(&tasks).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = fs::read_to_string(&tasks).unwrap();
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        let (key, fen) = (field(row, "key"), field(row, "fen"));
+        assert_eq!(key.len(), 16, "{row}");
+        let hash = polywdl::zobrist::hash_fen_str(fen).unwrap();
+        assert_eq!(format!("{hash:016x}"), key, "{row}");
+    }
+    assert_ne!(field(rows[0], "key"), field(rows[1], "key"));
+}
+
 #[test]
 fn cli_tiers_prints_the_published_profiles() {
     let bin = env!("CARGO_BIN_EXE_polywdl");
