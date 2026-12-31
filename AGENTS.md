@@ -6,15 +6,19 @@ or secrets.
 
 ## Where things are
 
-- Design, math, format contract, v0.2 plan: `docs/DESIGN_V0_1.md`
+- Design, math, format contract, v0.1: `docs/DESIGN_V0_1.md`
+- v0.2 `build-book` guide, manifest schema, verification: `docs/BUILD_LICHESS_V0_2.md`
 - Overview and confirmed build defaults: `README.md`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
-  `main.rs`
+  `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
 - Python tools: `scripts/audit_book.py`, `scripts/test_audit_book.py`,
-  `scripts/verify_with_python_chess.py`
+  `scripts/verify_with_python_chess.py`, `scripts/make_move_vectors.py`,
+  `scripts/make_build_fixture.py`
 - Fixtures / tests: `fixtures/zobrist_vectors.tsv`,
-  `fixtures/sample_eval.jsonl`, `tests/roundtrip.rs`
+  `fixtures/move_vectors.tsv`, `fixtures/sample_eval.jsonl`,
+  `fixtures/lichess_v02_sample.jsonl`, `tests/roundtrip.rs`,
+  `tests/movegen_vectors.rs`, `tests/build_book.rs`
 
 ## Commands
 
@@ -24,8 +28,9 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 python3 scripts/test_audit_book.py
 cargo run --release -- build-sample fixtures/sample_eval.jsonl -o /tmp/sample.bin
-python3 scripts/audit_book.py /tmp/sample.bin --strict
-python3 scripts/verify_with_python_chess.py --book /tmp/sample.bin  # pip install chess
+cargo run --release -- build-book fixtures/lichess_v02_sample.jsonl -o /tmp/book.bin
+python3 scripts/audit_book.py /tmp/book.bin --strict
+python3 scripts/verify_with_python_chess.py --book /tmp/book.bin  # pip install chess
 ```
 
 ## Invariants (do not break)
@@ -39,11 +44,17 @@ python3 scripts/verify_with_python_chess.py --book /tmp/sample.bin  # pip instal
    move is never dropped; ties break on the lower move code.
 3. `src/zobrist_table.rs` is generated from python-chess
    `POLYGLOT_RANDOM_ARRAY` — never hand-edit. The hash must match
-   `fixtures/zobrist_vectors.tsv` (28 vectors, incl. EP and castling).
+   `fixtures/zobrist_vectors.tsv` (28 vectors, incl. EP and castling) and the
+   replayed games in `fixtures/move_vectors.tsv`.
 4. Zero external Rust dependencies (std only, offline `cargo test`).
 5. License is not chosen yet: do not add a `LICENSE` file or Cargo `license`
    field.
 6. WDL formulas and coefficients follow `docs/DESIGN_V0_1.md` §4.
+7. `build-book` guarantees: legal moves only (real movegen incl. castling,
+   en passant, promotions, pins), transpositions merged on the Polyglot
+   Zobrist key, entries emitted only for positions reached at depth
+   `< max_ply`, and every unreachable key dropped (100% reachability). The
+   manifest SHA-256 of the `.bin` is deterministic across runs.
 
 ## Conventions
 
@@ -51,7 +62,8 @@ python3 scripts/verify_with_python_chess.py --book /tmp/sample.bin  # pip instal
   `WhoSia <71053804+WhoSia@users.noreply.github.com>`, no AI trailers.
 - Every behavior change needs a test; keep `cargo fmt` and clippy clean.
 - Do not add `.github/workflows/` unless the token has `workflows` permission.
-- v0.1 `build-sample` does not expand a tree; BFS + `max_ply` is v0.2 work.
+- `build-book` is the v0.2 production path; `build-sample` stays the simple
+  v0.1 contract (no tree expansion, no pruning).
 
 ## Public-repo hygiene
 
