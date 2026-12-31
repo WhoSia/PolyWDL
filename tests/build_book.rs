@@ -170,3 +170,60 @@ fn cli_build_book_options_and_errors() {
 
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn cli_build_book_profile_sets_defaults_and_flags_override() {
+    let bin = env!("CARGO_BIN_EXE_polywdl");
+    let dir = std::env::temp_dir().join(format!("polywdl_build_profile_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let book = dir.join("p.bin");
+    let manifest = dir.join("p.manifest.json");
+
+    let out = Command::new(bin)
+        .args(["build-book", FIXTURE, "-o"])
+        .arg(&book)
+        .arg("--manifest")
+        .arg(&manifest)
+        .args(["--profile", "sharp", "--tau", "0.8"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("tau=0.8 cutoff_u=2 cutoff_cp=60"),
+        "{stdout}"
+    );
+    let json = fs::read_to_string(&manifest).unwrap();
+    for needle in [
+        "\"profile\": \"sharp\"",
+        "\"tau\": 0.8",
+        "\"cutoff_delta_u\": 2.0",
+        "\"cutoff_delta_cp\": 60",
+    ] {
+        assert!(json.contains(needle), "missing {needle} in\n{json}");
+    }
+
+    // Every preset name is accepted; an unknown one exits 2.
+    for name in ["balanced", "wide", "tournament"] {
+        let ok = Command::new(bin)
+            .args(["build-book", FIXTURE, "-o"])
+            .arg(&book)
+            .args(["--profile", name])
+            .output()
+            .unwrap();
+        assert!(ok.status.success(), "{name} failed");
+    }
+    let bad = Command::new(bin)
+        .args(["build-book", FIXTURE, "-o"])
+        .arg(&book)
+        .args(["--profile", "hyper"])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+
+    fs::remove_dir_all(&dir).ok();
+}
