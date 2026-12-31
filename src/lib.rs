@@ -18,6 +18,7 @@ pub mod build;
 pub mod eval;
 pub mod fen;
 pub mod movegen;
+pub mod openings;
 pub mod polyglot;
 pub mod san;
 pub mod sha256;
