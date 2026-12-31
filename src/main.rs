@@ -17,6 +17,7 @@ use polywdl::build::{build_book_from_jsonl, manifest_json, write_manifest, Build
 use polywdl::eval::build_book_from_jsonl as build_sample_from_jsonl;
 use polywdl::fen::Fen;
 use polywdl::polyglot::{is_castling_encoding, move_promotion, move_to_uci};
+use polywdl::sidecar::{sidecar_json, sidecar_path};
 use polywdl::wdl::WdlModel;
 use polywdl::weighting::{WeightConfig, DEFAULT_MAX_PLY, DEFAULT_MULTIPV};
 use polywdl::zobrist::{hash_fen, START_POSITION_KEY};
@@ -32,6 +33,7 @@ USAGE:
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--model sf19|sf171]
     polywdl build-book [<EVAL.jsonl>|-] -o <BOOK.bin> [--manifest <MANIFEST.json>]
+        [--sidecar]  (also write <BOOK.bin>.polywdl.json)
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--max-ply 30] [--model sf19|sf171]
         [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
@@ -457,11 +459,13 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let mut output: Option<String> = None;
     let mut manifest: Option<String> = None;
     let mut cfg = BuildConfig::default();
+    let mut sidecar = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--out" => output = Some(next_arg(args, &mut i)?.to_string()),
             "--manifest" => manifest = Some(next_arg(args, &mut i)?.to_string()),
+            "--sidecar" => sidecar = true,
             "--tau" => cfg.weight.tau = parse_opt(args, &mut i, "--tau")?,
             "--cutoff-u" => cfg.weight.cutoff_delta_u = parse_opt(args, &mut i, "--cutoff-u")?,
             "--cutoff-cp" => cfg.weight.cutoff_delta_cp = parse_opt(args, &mut i, "--cutoff-cp")?,
@@ -500,6 +504,11 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let writer = BufWriter::new(File::create(&output).map_err(|e| format!("{output}: {e}"))?);
     let report = build_book_from_jsonl(reader, writer, &cfg)?;
     write_manifest(Path::new(&manifest_path), &manifest_json(&report))?;
+    if sidecar {
+        let path = sidecar_path(&output);
+        std::fs::write(&path, sidecar_json(&report)).map_err(|e| format!("{path}: {e}"))?;
+        println!("sidecar: {path}");
+    }
     let w = &cfg.weight;
     println!(
         "build-book: model={} tau={} cutoff_u={} cutoff_cp={} beta={} multipv={} max_ply={} \
