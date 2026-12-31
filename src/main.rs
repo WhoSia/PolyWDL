@@ -7,6 +7,7 @@ mod cli_coverage;
 mod cli_doe;
 mod cli_openings;
 mod cli_shards;
+mod cli_sources_json;
 mod cli_v08;
 
 use std::collections::HashSet;
@@ -555,11 +556,11 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     };
     let writer = BufWriter::new(File::create(&output).map_err(|e| format!("{output}: {e}"))?);
     let report = build_book_from_jsonl(reader, writer, &cfg)?;
-    let manifest_text = cli_shards::with_sources(manifest_json(&report), sources.as_ref());
+    let manifest_text = cli_sources_json::with_sources(manifest_json(&report), sources.as_ref());
     write_manifest(Path::new(&manifest_path), &manifest_text)?;
     if sidecar {
         let path = sidecar_path(&output);
-        let text = cli_shards::with_sources(sidecar_json(&report), sources.as_ref());
+        let text = cli_sources_json::with_sources(sidecar_json(&report), sources.as_ref());
         std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
         println!("sidecar: {path}");
     }
