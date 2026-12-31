@@ -20,6 +20,7 @@ use polywdl::build::{build_book_from_jsonl, manifest_json, write_manifest, Build
 use polywdl::eval::build_book_from_jsonl as build_sample_from_jsonl;
 use polywdl::fen::Fen;
 use polywdl::polyglot::{is_castling_encoding, move_promotion, move_to_uci};
+use polywdl::profile::BookProfile;
 use polywdl::sidecar::{sidecar_json, sidecar_path};
 use polywdl::wdl::WdlModel;
 use polywdl::weighting::{WeightConfig, DEFAULT_MAX_PLY, DEFAULT_MULTIPV};
@@ -40,6 +41,7 @@ USAGE:
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--max-ply 30] [--model sf19|sf171]
         [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
+        [--profile balanced|sharp|wide|tournament]
     polywdl build-book --shards <ROOT>... -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior]
     polywdl book-stats <BOOK.bin> [--json <OUT.json>]
@@ -498,12 +500,21 @@ fn cmd_build_book(args: &[String]) -> Result<(), String> {
     let mut cfg = BuildConfig::default();
     let mut sidecar = false;
     let mut shard_args = cli_shards::ShardArgs::default();
+    if let Some(pos) = args.iter().position(|a| a == "--profile") {
+        let name = args.get(pos + 1).ok_or("--profile needs a profile name")?;
+        let profile = BookProfile::parse(name)?;
+        profile.apply(&mut cfg);
+        cfg.profile = Some(profile.name.to_string());
+    }
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--out" => output = Some(next_arg(args, &mut i)?.to_string()),
             "--manifest" => manifest = Some(next_arg(args, &mut i)?.to_string()),
             "--sidecar" => sidecar = true,
+            "--profile" => {
+                next_arg(args, &mut i)?;
+            }
             flag if parse_build_flag(&mut cfg, args, &mut i, flag)? => {}
             flag if shard_args.flag(args, &mut i, flag)? => {}
             other if other.starts_with('-') && other != "-" => {
