@@ -34,7 +34,7 @@ def main(argv=None):
     path = os.path.abspath(args.engine)
     sha = grid.sha256_file(path)
     pin, params = manifest["engine"], manifest["params"]
-    if sha not in pin["sha256"]:
+    if sha not in grid.pins(pin):
         raise SystemExit("engine binary is not pinned")
     if sha != submitted[0]["engine_sha256"]:
         print("warning: another binary than the submitter's: inconclusive", file=sys.stderr)
