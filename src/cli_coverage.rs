@@ -145,6 +145,20 @@ pub fn cmd_coverage(args: &[String]) -> Result<(), String> {
         queue.len() - kept,
         count(&|k| !outcomes[&k].reachable && nodes.contains_key(&k))
     );
+    // Moves of the positions the book emits (not only seeds).
+    let mut keys: Vec<u64> = entries.iter().map(|e| e.key).collect();
+    keys.dedup();
+    let (mut du, mut dcp, mut both) = (0, 0, 0);
+    for cut in keys.iter().map(|k| nodes[k].cut) {
+        du += cut.delta_u_only;
+        dcp += cut.delta_cp_only;
+        both += cut.both;
+    }
+    println!(
+        "book_moves: entries={} cut={} delta_u_only={du} delta_cp_only={dcp} both={both}",
+        entries.len(),
+        du + dcp + both
+    );
     println!("fate           reachable  orphan");
     for fate in Fate::ALL {
         let split = |r| count(&|k| outcomes[&k].fate == fate && outcomes[&k].reachable == r);
