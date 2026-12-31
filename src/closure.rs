@@ -75,3 +75,81 @@ pub fn depth_map(entries: &[Entry], max_ply: Option<u32>) -> DepthReport {
     }
     report
 }
+
+/// Counters of one [`close_book`] run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClosureStats {
+    pub input_entries: usize,
+    pub input_positions: usize,
+    pub output_entries: usize,
+    pub output_positions: usize,
+    pub dropped_unreachable_positions: usize,
+    pub dropped_unreachable_entries: usize,
+    pub dropped_beyond_max_ply_positions: usize,
+    pub dropped_beyond_max_ply_entries: usize,
+    pub dropped_illegal_entries: usize,
+    pub dropped_illegal_positions: usize,
+    pub merged_duplicate_entries: usize,
+    pub rescaled_positions: usize,
+    pub transposition_edges: usize,
+    pub max_depth: u32,
+}
+
+/// Merge duplicate moves of one position by summing their weights, then
+/// sort weight descending and move code ascending.
+fn merge_moves(group: &[Entry]) -> (Vec<(u16, u32)>, usize) {
+    let mut by_move: HashMap<u16, u32> = HashMap::new();
+    for e in group {
+        *by_move.entry(e.mv).or_insert(0) += e.weight as u32;
+    }
+    let merged = group.len().saturating_sub(by_move.len());
+    let mut out: Vec<(u16, u32)> = by_move.into_iter().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    (out, merged)
+}
+
+/// Rescale a position whose weight sum exceeds 65,535 to 65,000, keeping
+/// every weight at least 1. `moves` is sorted weight descending and the
+/// remainder goes to the first (best) move.
+fn rescale_overflow(moves: &mut [(u16, u32)]) -> bool {
+    let total: u32 = moves.iter().map(|&(_, w)| w).sum();
+    if total <= MAX_POSITION_WEIGHT_SUM {
+        return false;
+    }
+    let mut scaled: Vec<(u16, u32)> = moves
+        .iter()
+        .map(|&(mv, w)| {
+            let s = ((w as u64 * QUANT_SUM as u64) / total as u64).max(1) as u32;
+            (mv, s)
+        })
+        .collect();
+    let mut sum: u32 = scaled.iter().map(|&(_, w)| w).sum();
+    // The floor and the >= 1 clamp leave the difference on the best move.
+    if sum < QUANT_SUM {
+        scaled[0].1 += QUANT_SUM - sum;
+        sum = QUANT_SUM;
+    }
+    while sum > QUANT_SUM {
+        let mut idx: Option<usize> = None;
+        for (i, &(mv, w)) in scaled.iter().enumerate() {
+            if w <= 1 {
+                continue;
+            }
+            let better = match idx {
+                None => true,
+                Some(j) => w > scaled[j].1 || (w == scaled[j].1 && mv < scaled[j].0),
+            };
+            if better {
+                idx = Some(i);
+            }
+        }
+        let Some(i) = idx else { break };
+        scaled[i].1 -= 1;
+        sum -= 1;
+    }
+    scaled.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    moves.copy_from_slice(&scaled);
+    true
+}
+
+/// Close and normalize a book: keep only reachable, legal entries.
