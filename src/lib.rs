@@ -14,7 +14,9 @@
 //! * [`sha256`] — minimal SHA-256 for the deterministic build manifest.
 
 pub mod book;
+pub mod book_stats;
 pub mod build;
+pub mod closure;
 pub mod coverage;
 pub mod eval;
 pub mod fen;
@@ -25,6 +27,7 @@ pub mod openings;
 pub mod plan;
 pub mod plan_json;
 pub mod polyglot;
+pub mod profile;
 pub mod san;
 pub mod sha256;
 pub mod shard_grid;
