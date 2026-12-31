@@ -74,6 +74,8 @@ class SpotCheckTest(unittest.TestCase):
         done = self.audit()
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("mismatch " + records[0]["key"], done.stdout)
+        with open(os.path.join(self.root, "grid", "failed", "s0001.tester.json")) as f:
+            self.assertEqual(json.load(f), {"contributor": "tester", "mismatches": 1})
         done, _ = self.build()
         self.assertIn("s0001: spot-check failed on 1 positions", done.stderr)
         self.assertNotIn(self.root, done.stderr)
