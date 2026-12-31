@@ -32,6 +32,7 @@ use crate::fen::{Color, Fen};
 use crate::movegen::Position;
 use crate::polyglot::{Entry, ENTRY_SIZE};
 use crate::sha256::{sha256_hex, Sha256};
+use crate::sidecar::{SearchHonesty, SearchInfo};
 use crate::weighting::{assign_weights, Candidate, WeightConfig, DEFAULT_MAX_PLY, DEFAULT_MULTIPV};
 use crate::zobrist::hash_fen;
 
@@ -43,6 +44,8 @@ pub const MANIFEST_SCHEMA: &str = "polywdl.manifest.v1";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
     pub moves: Vec<(u16, u16)>,
+    /// Search effort of the eval block the weights came from.
+    pub search: SearchInfo,
 }
 
 /// Configuration of a `build-book` run. `Default` is the confirmed v0.2
@@ -139,6 +142,8 @@ pub struct BuildReport {
     pub input_sha256: String,
     pub bytes: usize,
     pub book_sha256: String,
+    /// Effort behind the emitted positions; `None` for an empty book.
+    pub search_honesty: Option<SearchHonesty>,
     pub wall_time_ms: u64,
 }
 
@@ -244,13 +249,19 @@ fn ingest_line(
         report.positions_without_candidates += 1;
         return;
     }
+    let search = SearchInfo {
+        depth: block.depth,
+        pv_lines: candidates.len(),
+        short_of_lines: candidates.len() < cfg.multipv
+            && candidates.len() < position.legal_moves().len(),
+    };
     let outcome = assign_weights(material, &candidates, &cfg.weight);
     if outcome.moves.is_empty() {
         report.positions_without_candidates += 1;
         return;
     }
     let moves = outcome.moves.iter().map(|m| (m.mv, m.weight)).collect();
-    nodes.insert(key, Node { moves });
+    nodes.insert(key, Node { moves, search });
     report.positions_accepted += 1;
 }
 
@@ -353,6 +364,9 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
         .write_all(&bytes)
         .map_err(|e| format!("write error: {e}"))?;
     writer.flush().map_err(|e| format!("flush error: {e}"))?;
+    let mut keys: Vec<u64> = pruned.entries.iter().map(|e| e.key).collect();
+    keys.dedup();
+    let search_honesty = SearchHonesty::summarize(keys.iter().map(|k| nodes[k].search));
     Ok(BuildReport {
         params: cfg.clone(),
         pass1,
@@ -360,11 +374,12 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
         input_sha256,
         bytes: bytes.len(),
         book_sha256,
+        search_honesty,
         wall_time_ms: started.elapsed().as_millis() as u64,
     })
 }
 
-fn json_f64(x: f64) -> String {
+pub(crate) fn json_f64(x: f64) -> String {
     if x.is_finite() && x == x.trunc() && x.abs() < 1e15 {
         format!("{x:.1}")
     } else {

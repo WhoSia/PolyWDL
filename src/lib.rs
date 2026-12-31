@@ -24,6 +24,7 @@ pub mod plan_json;
 pub mod polyglot;
 pub mod san;
 pub mod sha256;
+pub mod sidecar;
 pub mod wdl;
 pub mod weighting;
 pub mod zobrist;
