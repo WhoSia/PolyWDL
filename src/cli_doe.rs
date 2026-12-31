@@ -7,7 +7,7 @@ use polywdl::build::BuildConfig;
 use polywdl::doe::config::{DoeConfig, Order};
 use polywdl::doe::evalmap::load;
 use polywdl::doe::expand::{run_plan, StepStatus};
-use polywdl::doe::report::{plan_jsonl, summary_json, summary_line};
+use polywdl::doe::report::{plan_jsonl, summary_json, summary_line, tasks_jsonl};
 use polywdl::doe::tier::{tier_profiles_json, TierPreset, TIER_PRESETS};
 use polywdl::profile::BookProfile;
 use polywdl::wdl::WdlModel;
@@ -44,6 +44,7 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut out: Option<String> = None;
     let mut summary_path: Option<String> = None;
+    let mut tasks_path: Option<String> = None;
     let mut cfg = DoeConfig::default();
     if let Some(pos) = args.iter().position(|a| a == "--profile") {
         let name = args.get(pos + 1).ok_or("--profile needs a profile name")?;
@@ -54,6 +55,7 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
         match args[i].as_str() {
             "-o" | "--out" => out = Some(crate::next_arg(args, &mut i)?.to_string()),
             "--summary" => summary_path = Some(crate::next_arg(args, &mut i)?.to_string()),
+            "--tasks" => tasks_path = Some(crate::next_arg(args, &mut i)?.to_string()),
             "--profile" => {
                 crate::next_arg(args, &mut i)?;
             }
@@ -90,6 +92,9 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
         i += 1;
     }
     cfg.validate()?;
+    if tasks_path.is_some() && cfg.max_tasks == 0 {
+        return Err("--tasks needs --max-tasks N (how many pending frontier tasks)".to_string());
+    }
     let input = input.unwrap_or_else(|| "-".to_string());
     let reader: Box<dyn io::BufRead> = if input == "-" {
         Box::new(BufReader::new(io::stdin()))
@@ -148,6 +153,10 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
     if let Some(path) = summary_path {
         fs::write(&path, summary_json(&report, &map)).map_err(|e| format!("{path}: {e}"))?;
         println!("summary: {path}");
+    }
+    if let Some(path) = tasks_path {
+        fs::write(&path, tasks_jsonl(&report)).map_err(|e| format!("{path}: {e}"))?;
+        println!("tasks: {path} ({} lines)", report.tasks.len());
     }
     Ok(())
 }
