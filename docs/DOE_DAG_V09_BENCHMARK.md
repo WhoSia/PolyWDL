@@ -79,3 +79,84 @@ repetition cycle and is skipped (`repetition_edges = 2` on this eval set).
 | 3000 | DOE | 3000 | 11701 | 27 | 10.57 | 6.4158 | +0.0040 (+0.1%) | 0.0434 | 3082 | 1059 |
 | 3000 | BFS | 3000 | 11855 | 18 | 10.33 | 6.4118 |  | 0.0440 | 522 | 0 |
 | all | DOE | 3260 | 12734 | 29 | 11.12 | 6.4158 | +0.0000 (+0.0%) | 0.0415 | 3188 | 1108 |
+| all | BFS | 3260 | 12734 | 29 | 11.12 | 6.4158 |  | 0.0415 | 528 | 0 |
+
+## What the numbers say
+
+- **Same budget, deeper book.** DOE beats BFS at every budget below
+  saturation: +27.0% expected book ply at 100 evaluations, +18.6% at 250,
+  +12.4% at 500, +5.6% at 1000, +1.1% at 2000, equal once the eval set is
+  exhausted (3,260 positions). Deepest evaluated ply at 500 evaluations: 17
+  (DOE) vs 7 (BFS); at 1000: 20 vs 9.
+- **Half the evaluations for the same depth.** DOE at K passes BFS at 2K for
+  every K in 100..2000: DOE 250 = 5.8198 > BFS 500 = 5.5073, DOE 500 =
+  6.1875 > BFS 1000 = 6.0256, DOE 1000 = 6.3620 > BFS 2000 = 6.3439; DOE 100
+  = 5.0273 already exceeds BFS 250 = 4.9067.
+- **Transposition duplicates are merged, never re-evaluated.** The full book
+  merges 528 transposition edges in both orders (`dedup_rate` 0.0415). BFS
+  meets every one of them while the target is still on the frontier
+  (528 frontier merges, 0 reuses — layer order expands all parents before the
+  child). DOE frequently meets a transposition after the target was already
+  evaluated; the delta then propagates through the stored edges at cost 0
+  (`reused_evaluated` 1,108, plus 731 leaf merges), and the evaluated key
+  never repeats (check 3). At partial budgets DOE also emits fewer duplicate
+  edges (122 vs 207 at 500), so its `dedup_rate` is lower — the remaining
+  transpositions have not been reached yet, they are not lost.
+
+## Tier S / M / L targets against GMopenings
+
+GMopenings numbers are measured (`bench_vs_gmopenings.py`, v0.8): original
+`GMopenings.bin` 12,830,384 B, and its reachable-only closure
+`gmopenings_closed.bin` 5,064,880 B. Tier values are the **expected** numbers
+of the v0.9 blueprint (`profiles/tier_profiles.json`, SF19 bench medians ×
+target position counts) — **no real Tier build exists yet**; a real build
+must confirm them with `audit_book.py --strict` and `book-stats`.
+
+| metric | GMopenings (file) | GMopenings closed | Tier S (8.00 MB) | Tier M (22.15 MB) | Tier L (66.46 MB) |
+|---|---:|---:|---:|---:|---:|
+| entries | 801,899 | 316,555 | 499,231 | 1,384,615 | 4,153,846 |
+| reachable entries | 316,555 (39.5%) | 316,555 (100%) | 499,231 (100%) | 1,384,615 (100%) | 4,153,846 (100%) |
+| positions with entries | 277,015 | 277,015 | 295,000 | 500,000 | 1,500,000 |
+| branching ≥ 2 positions | 25,635 | 25,635 | ≈250,000 (9.7×) | ≈461,500 (18×) | ≈1,380,000 (54×) |
+| single-move share | 95.72% | 90.75% | ≈15% | ≈8% | ≈8% |
+| mean branching | 1.063 | 1.1427 | 1.692 | 2.769 | 2.769 |
+| entries per MB | 62,500 | 62,500 | 62,500 | 62,500 | 62,500 |
+| reachable entries per MB of file | 24,672 | 62,500 | 62,500 | 62,500 | 62,500 |
+| weights | GM frequency | same | SF19 WDL softmax | same | same |
+| evaluation | none | none | SF19 MPV5 d14 on 295k positions | d16 on 500k | d16 on 1.5M |
+| strict audit | FAIL (2 × Σw > 65,535) | PASS | target PASS (unbuilt) | target | target |
+
+- **Effective coverage.** Tier S is 0.62× the bytes of the GMopenings file
+  (8.00 MB vs 12.83 MB) for 1.58× the reachable entries (499,231 vs
+  316,555) and 1.065× the positions (295,000 vs 277,015). Against the 5.06 MB
+  closure, Tier S costs 1.58× the bytes for 1.58× the entries — entries/MB is
+  the same 62,500 for both because a standard Polyglot entry is 16 bytes and
+  both books are 100% reachable (the format ceiling of 1,000,000 / 16 =
+  62,500 entries per MB). The 10× axis is **choice**: 9.7× the positions
+  with at least two kept moves (≈250,000 vs 25,635) and single-move share
+  ≈15% vs 90.75–95.72%.
+- **What GMopenings cannot give at any size** is the SF19 evaluation: its
+  weights are game frequencies with median 2, its d14 MultiPV 5 evaluation
+  count is 0. Tier S puts a depth-14 SF19 WDL weight behind every one of its
+  295,000 positions (24.1 core-h on the bench medians; Tier M 75.7 core-h).
+- **Order does not change this table**: `plan-doe` chooses which positions
+  earn the budget first (the §"What the numbers say" saving); the Tier
+  presets fix the rule (Δu, Δcp, top-k), depth and target size.
+
+## Limits
+
+- `expected_book_ply` is a structural expectation under the book's own
+  distribution `q = weight / 65,000` on both sides; it is not an Elo result
+  and the opponent model is not a human or engine population.
+- The budget `K` counts evaluations, not seconds; `C` is the SF19 bench
+  median (302,321 nodes at d14 from 13 positions) and is the same for every
+  node at a fixed depth, so it does not change the order here.
+- This eval set is the 3,865 Lichess opening lines at depth 14 (7,974
+  records → 3,260 reachable positions, 12,734 entries). It is a real tree but
+  far smaller than the Tier targets; the Tier comparison is a blueprint
+  calculation, not a build.
+- The BFS baseline uses `-ply` with key tie-breaks inside a layer; the set
+  of positions expanded per layer is the same as the `build-book` BFS pass
+  (anchor check 1).
+- Positions reached through a kept move that have no eval record are leaves
+  (`no_record_leaves`); they are the pending tasks `--max-tasks` lists.
