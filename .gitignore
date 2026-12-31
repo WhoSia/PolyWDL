@@ -4,3 +4,4 @@
 !fixtures/*.bin
 __pycache__/
 *.pyc
+grid/work/
