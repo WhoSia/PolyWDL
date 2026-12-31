@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::audit_check::audit;
+use crate::shard_ban::handle;
 use crate::shard_manifest::Grid;
 use crate::shard_record::Record;
 
@@ -26,6 +27,8 @@ pub struct SpotStats {
     pub suspicious: usize,
     pub mismatches: usize,
     pub inconclusive: usize,
+    /// Lowercased handles whose recheck found a mismatch.
+    pub failed_by: std::collections::BTreeSet<String>,
 }
 
 /// The submission and its records, or why the shard is kept out.
@@ -53,6 +56,7 @@ pub(crate) fn admit(
     stats.inconclusive += found.inconclusive;
     if !found.mismatches.is_empty() {
         stats.failed += 1;
+        stats.failed_by.insert(handle(name).to_ascii_lowercase());
         let n = found.mismatches.len();
         return Err(format!("{shard_id}: spot-check failed on {n} positions"));
     }
