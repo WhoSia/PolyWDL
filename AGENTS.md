@@ -31,6 +31,9 @@ or secrets.
   `src/doe/` (`config`, `heap`, `dag`, `evalmap`, `expand`, `report`, `tier`),
   `src/cli_doe.rs`, `profiles/tier_profiles.json`, `tests/doe_diamond.rs`,
   `tests/cli_plan_doe.rs`
+- v0.9.1 spot-check and quarantine: `docs/SPOT_CHECK.md`, `src/audit_*.rs`,
+  `shard_{collect,quarantine,report,tasks}.rs`, `cli_audit*.rs`,
+  `scripts/commit_submission.py`, `spot_recheck.py`, `test_spot_check.py`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`

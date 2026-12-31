@@ -274,6 +274,12 @@ new `--top-k` cap), usable from `plan-doe` and from `build-book --profile`.
 See [docs/V0_9_DOE_AND_TIERS.md](docs/V0_9_DOE_AND_TIERS.md) and the measured
 benchmark [docs/DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md).
 
+## v0.9.1: spot-check and quarantine
+
+`polywdl spot-check` re-evaluates a drawn part of each submitted shard, and
+shard builds leave out what fails. It catches bulk fabrication, not a few
+targeted changes: see `docs/SPOT_CHECK.md`.
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
