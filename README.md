@@ -188,6 +188,19 @@ docs/BUILD_LICHESS_V0_2.md  v0.2 build guide, manifest schema, verification
 AGENTS.md             short router for coding agents
 ```
 
+## v0.3: opening seeds, Stockfish plan and sidecar
+
+```sh
+polywdl seed-openings fixtures/openings_sample.tsv -o queue.jsonl
+polywdl plan-stockfish fixtures/openings_sample.tsv --db eval.jsonl \
+    -o stockfish_todo.jsonl --reuse reuse.jsonl
+polywdl build-book reuse.jsonl -o book.bin --sidecar
+```
+
+See [`docs/SEED_AND_PLAN_V0_3.md`](docs/SEED_AND_PLAN_V0_3.md). Opening data:
+[`lichess-org/chess-openings`](https://github.com/lichess-org/chess-openings)
+(CC0-1.0).
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
