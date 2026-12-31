@@ -1,6 +1,7 @@
 //! Small synthetic grids for the shard source tests.
 #![allow(dead_code, unused_imports)]
 
+pub mod audit;
 mod records;
 pub use records::{position, record, BIN_SHA};
 
