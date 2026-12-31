@@ -201,6 +201,15 @@ See [`docs/SEED_AND_PLAN_V0_3.md`](docs/SEED_AND_PLAN_V0_3.md). Opening data:
 [`lichess-org/chess-openings`](https://github.com/lichess-org/chess-openings)
 (CC0-1.0).
 
+## v0.4: Stockfish runner and seed coverage
+
+```sh
+python3 scripts/run_stockfish_todo.py stockfish_todo.jsonl -o sf.jsonl --limit 20
+polywdl coverage a.tsv --db eval.jsonl --book book.bin -o coverage.jsonl
+```
+
+See [docs/RUNNER_AND_COVERAGE_V0_4.md](docs/RUNNER_AND_COVERAGE_V0_4.md).
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
