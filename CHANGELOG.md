@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Volunteer compute grid, design and tools only: shard planner, record schema,
+  verifier, progress report and an opt-in worker stub. No shards are published.
+- Design (not implemented) of `build-book` source modes.
+
+`build-book` and the `.bin` output are unchanged.
+
 ## 0.5.0
 
 - The Stockfish runner writes `<out>.engine.json` and refuses mixed runs.
