@@ -193,3 +193,90 @@ pub fn summary_line(s: &BookStats) -> String {
         s.entropy_mean_branching
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::book::read_book_bytes;
+    use crate::build::{build_book_from_jsonl, BuildConfig};
+    use crate::polyglot::encode_move;
+    use crate::zobrist::START_POSITION_KEY;
+
+    const FIXTURE: &str = include_str!("../fixtures/lichess_v02_sample.jsonl");
+
+    fn fixture_book() -> Vec<Entry> {
+        let mut out = Vec::new();
+        build_book_from_jsonl(FIXTURE.as_bytes(), &mut out, &BuildConfig::default()).unwrap();
+        read_book_bytes(&out).unwrap()
+    }
+
+    #[test]
+    fn entropy_bits_of_single_equal_and_skewed_weights() {
+        assert_eq!(entropy_bits(&[65000]), 0.0);
+        assert!((entropy_bits(&[32500, 32500]) - 1.0).abs() < 1e-12);
+        assert!((entropy_bits(&[32500, 16250, 8125, 8125]) - 1.75).abs() < 1e-12);
+        assert!((entropy_bits(&[40000, 25000]) - 0.9612).abs() < 1e-3);
+        assert_eq!(entropy_bits(&[0, 0]), 0.0);
+    }
+
+    #[test]
+    fn fixture_book_diagnostics() {
+        let s = book_stats(&fixture_book(), None);
+        assert_eq!(s.positions, 44);
+        assert_eq!(s.entries, 130);
+        assert_eq!(s.reachable_with_entries, 44);
+        assert_eq!(s.unreachable_positions, 0);
+        assert_eq!(s.illegal_moves, 0);
+        assert_eq!(s.transposition_edges, 2);
+        assert_eq!(s.max_depth, 17);
+        assert_eq!(s.max_branch, 5);
+        assert_eq!(s.single_move_positions, 0);
+        assert_eq!(s.single_move_pct, 0.0);
+        assert!((s.branching_mean - 130.0 / 44.0).abs() < 1e-9);
+        assert!((s.branching_mean_ge2 - s.branching_mean).abs() < 1e-9);
+        assert!(s.entropy_mean_all > 1.0 && s.entropy_mean_all <= s.entropy_mean_branching);
+        assert!(s.entropy_max >= 2.0 && s.entropy_max <= 5f64.log2() + 1e-9);
+        let depth_total: usize = s.depth_histogram.iter().map(|&(_, n)| n).sum();
+        assert_eq!(depth_total, s.reachable_positions);
+    }
+
+    #[test]
+    fn single_move_book_has_zero_entropy() {
+        let book = vec![Entry::new(
+            START_POSITION_KEY,
+            encode_move(12, 28, 0),
+            65000,
+        )];
+        let s = book_stats(&book, None);
+        assert_eq!(s.positions, 1);
+        assert_eq!(s.single_move_pct, 100.0);
+        assert_eq!(s.single_move_positions, 1);
+        assert_eq!(s.entropy_mean_all, 0.0);
+        assert_eq!(s.entropy_mean_branching, 0.0);
+        assert_eq!(s.max_branch, 1);
+        assert_eq!(s.depth_histogram, vec![(0, 1), (1, 1)]);
+    }
+
+    #[test]
+    fn json_and_summary_carry_the_diagnostics() {
+        let s = book_stats(&fixture_book(), None);
+        let json = stats_json(&s);
+        for needle in [
+            "\"schema\": \"polywdl.bookstats.v1\"",
+            "\"positions\": 44",
+            "\"entries\": 130",
+            "\"reachable_with_entries\": 44",
+            "\"unreachable_positions\": 0",
+            "\"max_depth\": 17",
+            "\"branching_histogram\": {",
+            "\"depth_histogram\": {\"0\":1,",
+        ] {
+            assert!(json.contains(needle), "missing {needle}\n{json}");
+        }
+        assert!(json.starts_with('{') && json.ends_with("}\n"));
+        let line = summary_line(&s);
+        assert!(line.starts_with("stats: positions=44 entries=130"));
+        assert!(line.contains("unreachable=0 max_depth=17"));
+        assert!(line.contains(" bits "));
+    }
+}
