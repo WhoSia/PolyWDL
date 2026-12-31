@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- `build-book --shards <ROOT>` reads verified grid shards.
+- `--source-mode pinned-only` (default) or `pinned-plus-lichess-prior`;
+  `--selected-out` writes the chosen records.
+- The manifest and sidecar gain a `sources` object for shard input.
+
+Plain JSONL builds and their `.bin` output are unchanged.
+
 ## 0.6.0
 
 - Volunteer compute grid, design and tools only: shard planner, record schema,
