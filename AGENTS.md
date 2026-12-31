@@ -22,6 +22,10 @@ or secrets.
   `scripts/plan_shards.py`, `verify_shard.py`, `worker_stub.py`
 - v0.7 shard input: `src/shard_*.rs`, `json*.rs`, `cli_shards.rs`,
   `tests/shard_*.rs`, `scripts/test_shard_build.py`
+- v0.8 closure, diagnostics, profiles and benchmark:
+  `docs/V0_8_CLOSURE_AND_PROFILES.md`, `docs/BENCH_VS_GMOPENINGS.md`,
+  `src/closure.rs`, `book_stats.rs`, `profile.rs`, `cli_v08.rs`,
+  `scripts/bench_vs_gmopenings.py`, `scripts/test_bench_vs_gmopenings.py`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
@@ -40,6 +44,10 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 python3 scripts/test_audit_book.py
+python3 scripts/test_bench_vs_gmopenings.py
+cargo run --release -- build-book fixtures/lichess_v02_sample.jsonl -o /tmp/book.bin --profile sharp
+cargo run --release -- book-stats /tmp/book.bin
+cargo run --release -- close /tmp/book.bin -o /tmp/closed.bin
 cargo run --release -- build-sample fixtures/sample_eval.jsonl -o /tmp/sample.bin
 cargo run --release -- build-book fixtures/lichess_v02_sample.jsonl -o /tmp/book.bin
 python3 scripts/audit_book.py /tmp/book.bin --strict
