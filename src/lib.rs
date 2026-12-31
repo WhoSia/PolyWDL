@@ -10,9 +10,11 @@
 //! * [`book`] — strict ordered writer, in-memory reader, binary-search lookup.
 //! * [`eval`] — Lichess eval JSONL selection and the `build-sample` pipeline.
 //! * [`movegen`] — legal move generation, position transitions and legality.
+//! * [`build`] — v0.2 `build-book`: streaming pass 1 + BFS pass 2 + manifest.
 //! * [`sha256`] — minimal SHA-256 for the deterministic build manifest.
 
 pub mod book;
+pub mod build;
 pub mod eval;
 pub mod fen;
 pub mod movegen;
