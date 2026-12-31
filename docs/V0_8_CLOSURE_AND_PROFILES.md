@@ -88,3 +88,14 @@ version; `20 dev` is not pinned.
   ordering of sharp/wide/tournament against balanced.
 - `src/closure.rs`: built fixture book closed byte-for-byte unchanged;
   `depth_map` matches the v0.2 BFS (129 visited, max 17, 2 transpositions);
+  orphan and illegal drops; duplicate merge + overflow rescale to 65,000;
+  `--max-ply` boundary accounting invariant.
+- `src/book_stats.rs`: entropy values, fixture diagnostics (44 positions,
+  130 entries, entropy 1.3357 bits), single-move book has zero entropy,
+  JSON and summary text.
+- `src/build.rs`: truncation summary (3 cutoff positions, 42 short MultiPV),
+  stats and profile fields in the manifest.
+- `tests/build_book.rs`: `--profile sharp --tau 0.8` (flag wins), every
+  preset accepted, unknown profile exits 2.
+- `scripts/test_bench_vs_gmopenings.py`: 7 tests for entropy, distribution,
+  reachability walk, probe legality and comparison verdict.
