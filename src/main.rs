@@ -1,6 +1,6 @@
 //! `polywdl` command line interface.
 //!
-//! Commands: `wdl`, `hash`, `stats`, `build-sample`.
+//! Commands: `wdl`, `hash`, `stats`, `build-sample`, `build-book`.
 
 use std::collections::HashSet;
 use std::env;
@@ -10,7 +10,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use polywdl::book::{read_book_bytes, BinaryBook};
-use polywdl::eval::build_book_from_jsonl;
+use polywdl::build::{build_book_from_jsonl, manifest_json, write_manifest, BuildConfig};
+use polywdl::eval::build_book_from_jsonl as build_sample_from_jsonl;
 use polywdl::fen::Fen;
 use polywdl::polyglot::{is_castling_encoding, move_promotion, move_to_uci};
 use polywdl::wdl::WdlModel;
@@ -27,16 +28,26 @@ USAGE:
     polywdl build-sample [<EVAL.jsonl>|-] -o <BOOK.bin> [options]
         [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
         [--quant-sum 65000] [--multipv 5] [--model sf19|sf171]
+    polywdl build-book [<EVAL.jsonl>|-] -o <BOOK.bin> [--manifest <MANIFEST.json>]
+        [--tau 1.0] [--cutoff-u 5.0] [--cutoff-cp 150] [--beta 0.0]
+        [--quant-sum 65000] [--multipv 5] [--max-ply 30] [--model sf19|sf171]
+        [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
+
+`build-book` is the v0.2 production builder: pass 1 streams the JSONL and
+accumulates weighted positions; pass 2 walks breadth-first from the starting
+position up to `max_ply`, merges transpositions on the Polyglot Zobrist key,
+drops every unreachable key (100% reachability) and writes the `.bin` plus a
+deterministic `manifest.json` (default: <book>.manifest.json).
 
 Defaults (v0.2 production build): tau=1.0 u-points, cutoff delta-u=5.0 and
-delta-cp=150, beta=0.0 (no popularity prior), MultiPV=5, max_ply=30 (the
-depth limit is applied by the v0.2 BFS expansion), weight sum 65000 per
-position.
+delta-cp=150, beta=0.0 (no popularity prior), MultiPV=5, max_ply=30,
+weight sum 65000 per position.
 
 EXAMPLES:
     polywdl wdl --cp 19 --material 78
     polywdl stats book.bin
-    zstd -dc lichess_db_eval.jsonl.zst | polywdl build-sample -o book.bin
+    zstd -dc lichess_db_eval.jsonl.zst | polywdl build-book -o book.bin
+    polywdl build-book fixtures/lichess_v02_sample.jsonl -o sample.bin
 ";
 
 fn main() -> ExitCode {
@@ -54,6 +65,7 @@ fn main() -> ExitCode {
         "hash" => cmd_hash(&args[1..]),
         "stats" => cmd_stats(&args[1..]),
         "build-sample" => cmd_build_sample(&args[1..]),
+        "build-book" => cmd_build_book(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
@@ -389,7 +401,7 @@ fn cmd_build_sample(args: &[String]) -> Result<(), String> {
         ))
     };
     let writer = BufWriter::new(File::create(&output).map_err(|e| format!("{output}: {e}"))?);
-    let report = build_book_from_jsonl(reader, writer, &cfg, multipv)?;
+    let report = build_sample_from_jsonl(reader, writer, &cfg, multipv)?;
     println!(
         "build-sample: model={} tau={} cutoff_u={} cutoff_cp={} beta={} multipv={} quant_sum={} \
          max_ply={} (v0.2 BFS default; v0.1 does not expand the tree)",
@@ -411,6 +423,128 @@ fn cmd_build_sample(args: &[String]) -> Result<(), String> {
         report.entries,
         report.bytes,
         output
+    );
+    Ok(())
+}
+
+fn parse_opt<T: std::str::FromStr>(
+    args: &[String],
+    i: &mut usize,
+    name: &str,
+) -> Result<T, String> {
+    next_arg(args, i)?
+        .parse()
+        .map_err(|_| format!("bad {name}"))
+}
+
+fn default_manifest_path(book: &str) -> String {
+    match book.strip_suffix(".bin") {
+        Some(stem) => format!("{stem}.manifest.json"),
+        None => format!("{book}.manifest.json"),
+    }
+}
+
+fn cmd_build_book(args: &[String]) -> Result<(), String> {
+    let mut input: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut manifest: Option<String> = None;
+    let mut cfg = BuildConfig::default();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--out" => output = Some(next_arg(args, &mut i)?.to_string()),
+            "--manifest" => manifest = Some(next_arg(args, &mut i)?.to_string()),
+            "--tau" => cfg.weight.tau = parse_opt(args, &mut i, "--tau")?,
+            "--cutoff-u" => cfg.weight.cutoff_delta_u = parse_opt(args, &mut i, "--cutoff-u")?,
+            "--cutoff-cp" => cfg.weight.cutoff_delta_cp = parse_opt(args, &mut i, "--cutoff-cp")?,
+            "--beta" => cfg.weight.beta = parse_opt(args, &mut i, "--beta")?,
+            "--quant-sum" => cfg.weight.quant_sum = parse_opt(args, &mut i, "--quant-sum")?,
+            "--multipv" => cfg.multipv = parse_opt(args, &mut i, "--multipv")?,
+            "--max-ply" => cfg.max_ply = parse_opt(args, &mut i, "--max-ply")?,
+            "--model" => cfg.weight.model = WdlModel::parse(next_arg(args, &mut i)?)?,
+            "--min-depth" => cfg.min_depth = parse_opt(args, &mut i, "--min-depth")?,
+            "--min-knodes" => cfg.min_knodes = parse_opt(args, &mut i, "--min-knodes")?,
+            "--min-material" => cfg.min_material = parse_opt(args, &mut i, "--min-material")?,
+            "--min-pieces" => cfg.min_pieces = parse_opt(args, &mut i, "--min-pieces")?,
+            other if other.starts_with('-') && other != "-" => {
+                return Err(format!("unknown argument '{other}'"))
+            }
+            other => {
+                if input.is_some() {
+                    return Err("build-book takes one input JSONL (or - for stdin)".to_string());
+                }
+                input = Some(other.to_string());
+            }
+        }
+        i += 1;
+    }
+    let output = output.ok_or("build-book needs -o <BOOK.bin>")?;
+    cfg.validate()?;
+    let manifest_path = manifest.unwrap_or_else(|| default_manifest_path(&output));
+    let input = input.unwrap_or_else(|| "-".to_string());
+    let reader: Box<dyn BufRead> = if input == "-" {
+        Box::new(BufReader::new(io::stdin()))
+    } else {
+        Box::new(BufReader::new(
+            File::open(&input).map_err(|e| format!("{input}: {e}"))?,
+        ))
+    };
+    let writer = BufWriter::new(File::create(&output).map_err(|e| format!("{output}: {e}"))?);
+    let report = build_book_from_jsonl(reader, writer, &cfg)?;
+    write_manifest(Path::new(&manifest_path), &manifest_json(&report))?;
+    let w = &cfg.weight;
+    println!(
+        "build-book: model={} tau={} cutoff_u={} cutoff_cp={} beta={} multipv={} max_ply={} \
+         quant_sum={} min_depth={} min_knodes={} min_material={} min_pieces={}",
+        w.model.name(),
+        w.tau,
+        w.cutoff_delta_u,
+        w.cutoff_delta_cp,
+        w.beta,
+        cfg.multipv,
+        cfg.max_ply,
+        w.quant_sum,
+        cfg.min_depth,
+        cfg.min_knodes,
+        cfg.min_material,
+        cfg.min_pieces
+    );
+    let p1 = &report.pass1;
+    println!(
+        "input: lines={} blank={} skipped={} filtered_out={} sha256={}",
+        p1.lines_read,
+        p1.blank_lines,
+        p1.lines_skipped,
+        p1.records_filtered_out,
+        report.input_sha256
+    );
+    println!(
+        "pass1: accepted={} duplicates={} illegal_pv={} no_candidates={}",
+        p1.positions_accepted,
+        p1.duplicate_positions_skipped,
+        p1.illegal_pv_moves,
+        p1.positions_without_candidates
+    );
+    let p2 = &report.pass2;
+    println!(
+        "pass2: visited={} book_positions={} entries={} illegal_dropped={} \
+         unreachable_dropped={} beyond_max_ply_dropped={} dropped_entries={} max_ply_reached={}",
+        p2.visited_positions,
+        p2.book_positions,
+        p2.entries,
+        p2.illegal_moves_dropped,
+        p2.unreachable_dropped_positions,
+        p2.beyond_max_ply_dropped_positions,
+        p2.dropped_entries,
+        p2.max_ply_reached
+    );
+    println!(
+        "output: bytes={} sha256={} -> {}",
+        report.bytes, report.book_sha256, output
+    );
+    println!(
+        "manifest: {} (wall_time_ms={})",
+        manifest_path, report.wall_time_ms
     );
     Ok(())
 }
