@@ -160,3 +160,83 @@ fn tier_object(t: &TierPreset) -> String {
         multi = t.multi_branch_positions_est,
     )
 }
+
+/// The published `profiles/tier_profiles.json` document (deterministic).
+pub fn tier_profiles_json() -> String {
+    let body: Vec<String> = TIER_PRESETS.iter().map(tier_object).collect();
+    format!(
+        "{{\n  \"schema\": \"polywdl.tiers.v1\",\n  \
+         \"note\": \"expected values from the SF19 bench; confirm with audit_book and book-stats after a real build\",\n  \
+         \"tiers\": [\n{}\n  ]\n}}\n",
+        body.join(",\n")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn published_json_matches_the_presets() {
+        let published = include_str!("../../profiles/tier_profiles.json");
+        assert_eq!(published, tier_profiles_json());
+    }
+
+    #[test]
+    fn parse_accepts_every_spelling_and_rejects_others() {
+        for t in TIER_PRESETS {
+            assert_eq!(TierPreset::parse(t.name).unwrap(), &t);
+            assert_eq!(
+                TierPreset::parse(&t.name.replace('-', "").to_uppercase()).unwrap(),
+                &t
+            );
+        }
+        assert!(TierPreset::parse("tier-xl").is_err());
+    }
+
+    #[test]
+    fn tiers_follow_the_q260_kpi_order() {
+        let s = TierPreset::parse("tier-s").unwrap();
+        let m = TierPreset::parse("tier-m").unwrap();
+        let l = TierPreset::parse("tier-l").unwrap();
+        assert!(s.positions < m.positions && m.positions < l.positions);
+        assert!(s.entries < m.entries && m.entries < l.entries);
+        assert!(s.target_bytes < m.target_bytes && m.target_bytes < l.target_bytes);
+        assert_eq!((s.eval_depth, m.eval_depth, l.eval_depth), (14, 16, 16));
+        assert_eq!((s.top_k, m.top_k, l.top_k), (2, 3, 3));
+        // entries == positions * mean kept, within rounding
+        for t in TIER_PRESETS {
+            let expect = t.positions as f64 * t.mean_kept;
+            assert!(
+                (t.entries as f64 - expect).abs() / expect < 0.01,
+                "{}",
+                t.name
+            );
+            let bytes = t.entries as f64 * 16.0;
+            assert!(
+                (t.target_bytes as f64 - bytes).abs() / bytes < 0.01,
+                "{}",
+                t.name
+            );
+        }
+    }
+
+    #[test]
+    fn every_tier_applies_to_a_doe_config_and_matches_its_book_profile() {
+        for t in TIER_PRESETS {
+            let mut cfg = DoeConfig::default();
+            t.apply(&mut cfg);
+            assert!(cfg.validate().is_ok());
+            assert_eq!(cfg.weight.top_k, Some(t.top_k));
+            assert_eq!(cfg.depth, t.eval_depth);
+            assert_eq!(cfg.weight.cutoff_delta_u, t.cutoff_delta_u);
+            let p = t.book_profile();
+            assert_eq!(p.tau, t.tau);
+            assert_eq!(p.cutoff_delta_u, t.cutoff_delta_u);
+            assert_eq!(p.cutoff_delta_cp, t.cutoff_delta_cp);
+            assert_eq!(p.top_k, Some(t.top_k));
+            assert_eq!(p.multipv, t.multipv);
+            assert_eq!(p.max_ply, t.max_ply);
+        }
+    }
+}
