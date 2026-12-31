@@ -97,3 +97,70 @@ def percentile(sorted_values, q):
     return sorted_values[idx]
 
 
+def distribution(entries):
+    """Per-position branching, weight and entropy statistics."""
+    n = len(entries)
+    groups = 0
+    branch_hist = collections.Counter()
+    weights = []
+    group_sums = []
+    ent_all = []
+    ent_branch = []
+    single = 0
+    max_branch = 0
+    i = 0
+    while i < n:
+        key = entries[i][0]
+        j = i
+        ws = []
+        while j < n and entries[j][0] == key:
+            ws.append(entries[j][2])
+            j += 1
+        branch = j - i
+        branch_hist[branch] += 1
+        max_branch = max(max_branch, branch)
+        if branch == 1:
+            single += 1
+        h = entropy_bits(ws)
+        ent_all.append(h)
+        if branch >= 2:
+            ent_branch.append(h)
+        weights.extend(ws)
+        group_sums.append(sum(ws))
+        groups += 1
+        i = j
+    weights.sort()
+    ent_branch.sort()
+    ent_all_sorted = sorted(ent_all)
+    groups_ge2 = sum(v for k, v in branch_hist.items() if k >= 2)
+    return {
+        "entries": n,
+        "positions": groups,
+        "branching_max": max_branch,
+        "branching_mean": round(n / groups, 4) if groups else 0.0,
+        "branching_mean_ge2": round(
+            sum(k * v for k, v in branch_hist.items() if k >= 2) / groups_ge2, 4
+        ) if groups_ge2 else 0.0,
+        "positions_ge2": groups_ge2,
+        "single_move_positions": single,
+        "single_move_pct": round(100.0 * single / groups, 2) if groups else 0.0,
+        "branching_histogram": {str(k): v for k, v in sorted(branch_hist.items())},
+        "weight_min": weights[0] if weights else None,
+        "weight_p25": percentile(weights, 0.25),
+        "weight_median": percentile(weights, 0.50),
+        "weight_p75": percentile(weights, 0.75),
+        "weight_p90": percentile(weights, 0.90),
+        "weight_p99": percentile(weights, 0.99),
+        "weight_max": weights[-1] if weights else None,
+        "weight_mean": round(sum(weights) / n, 4) if n else None,
+        "weight_1_count": weights.count(1),
+        "position_sum_max": max(group_sums) if group_sums else 0,
+        "positions_sum_gt_65535": sum(1 for s in group_sums if s > 65535),
+        "positions_sum_gt_65000": sum(1 for s in group_sums if s > 65000),
+        "entropy_mean_all": round(sum(ent_all) / groups, 4) if groups else 0.0,
+        "entropy_mean_branching": round(sum(ent_branch) / groups_ge2, 4) if groups_ge2 else 0.0,
+        "entropy_median_branching": round(percentile(ent_branch, 0.5), 4) if ent_branch else 0.0,
+        "entropy_max": round(ent_all_sorted[-1], 4) if ent_all_sorted else 0.0,
+    }
+
+
