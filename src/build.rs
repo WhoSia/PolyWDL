@@ -27,6 +27,7 @@ use std::io::{BufRead, Write};
 use std::time::Instant;
 
 use crate::book::{validate_entries, write_book};
+use crate::book_stats::{book_stats, BookStats};
 use crate::eval::{parse_eval_line, pv_score_side_to_move, select_block};
 use crate::fen::{Color, Fen};
 use crate::movegen::Position;
@@ -189,6 +190,10 @@ pub struct BuildReport {
     pub book_sha256: String,
     /// Effort behind the emitted positions; `None` for an empty book.
     pub search_honesty: Option<SearchHonesty>,
+    /// Truncation reasons (Δu / Δcp cutoff, short MultiPV) over the book.
+    pub truncation: TruncationSummary,
+    /// Diagnostics of the emitted book (branching, entropy, depth).
+    pub stats: BookStats,
     pub wall_time_ms: u64,
 }
 
@@ -420,6 +425,8 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
     let mut keys: Vec<u64> = pruned.entries.iter().map(|e| e.key).collect();
     keys.dedup();
     let search_honesty = SearchHonesty::summarize(keys.iter().map(|k| nodes[k].search));
+    let truncation = summarize_truncation(&nodes, &keys);
+    let stats = book_stats(&pruned.entries, Some(cfg.max_ply));
     Ok(BuildReport {
         params: cfg.clone(),
         pass1,
@@ -428,6 +435,8 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
         bytes: bytes.len(),
         book_sha256,
         search_honesty,
+        truncation,
+        stats,
         wall_time_ms: started.elapsed().as_millis() as u64,
     })
 }
