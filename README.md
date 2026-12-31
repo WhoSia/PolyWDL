@@ -216,6 +216,16 @@ the [MultiPV comparison](docs/MULTIPV_COMPARISON.md).
 No shards are published and there are no contributors yet. See
 [docs/CONTRIBUTING_COMPUTE.md](docs/CONTRIBUTING_COMPUTE.md).
 
+## v0.7: build from verified shards
+
+```bash
+cargo build --release
+./target/release/polywdl build-book --shards . -o book.bin
+```
+
+Pinned Stockfish records only, by default. See `docs/BUILD_SOURCE_MODES.md`.
+No shards are published yet.
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
