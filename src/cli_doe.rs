@@ -91,3 +91,95 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
     }
     cfg.validate()?;
     let input = input.unwrap_or_else(|| "-".to_string());
+    let reader: Box<dyn io::BufRead> = if input == "-" {
+        Box::new(BufReader::new(io::stdin()))
+    } else {
+        Box::new(BufReader::new(
+            fs::File::open(&input).map_err(|e| format!("{input}: {e}"))?,
+        ))
+    };
+    let map = load(reader, cfg.multipv)?;
+    let report = run_plan(&map, &cfg)?;
+    let w = &cfg.weight;
+    println!(
+        "plan-doe: order={} model={} tau={} cutoff_u={} cutoff_cp={} beta={} top_k={} multipv={} \
+         max_ply={} depth={} b={} gamma={} c={} max_evals={} max_tasks={}",
+        cfg.order.name(),
+        w.model.name(),
+        w.tau,
+        w.cutoff_delta_u,
+        w.cutoff_delta_cp,
+        w.beta,
+        opt_text(w.top_k),
+        cfg.multipv,
+        cfg.max_ply,
+        cfg.depth,
+        cfg.b_hat,
+        cfg.gamma,
+        cfg.cost(),
+        opt_text(cfg.max_evals),
+        cfg.max_tasks
+    );
+    println!(
+        "input: lines={} skipped={} duplicates={} records={}",
+        map.lines,
+        map.skipped,
+        map.duplicates,
+        map.records.len()
+    );
+    println!("{}", summary_line(&report));
+    let evaluated = report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Evaluated)
+        .count();
+    println!(
+        "steps: {evaluated} evaluated, {} pending",
+        report.steps.len() - evaluated
+    );
+    let text = plan_jsonl(&report);
+    match out {
+        Some(path) => {
+            fs::write(&path, &text).map_err(|e| format!("{path}: {e}"))?;
+            println!("plan: {path} ({} lines)", report.steps.len());
+        }
+        None => print!("{text}"),
+    }
+    if let Some(path) = summary_path {
+        fs::write(&path, summary_json(&report, &map)).map_err(|e| format!("{path}: {e}"))?;
+        println!("summary: {path}");
+    }
+    Ok(())
+}
+
+/// `polywdl tiers [--json]`
+pub fn cmd_tiers(args: &[String]) -> Result<(), String> {
+    if let Some(arg) = args.first() {
+        if arg == "--json" && args.len() == 1 {
+            print!("{}", tier_profiles_json());
+            return Ok(());
+        }
+        return Err(format!("unknown argument '{arg}'"));
+    }
+    for t in TIER_PRESETS {
+        println!(
+            "{}  {}  positions={} entries={} target_bytes={} mean_kept={} depth={} delta_u={} \
+             delta_cp={} top_k={} multipv={} max_ply={} core_hours={} shards_at_300={}",
+            t.name,
+            t.label,
+            t.positions,
+            t.entries,
+            t.target_bytes,
+            t.mean_kept,
+            t.eval_depth,
+            t.cutoff_delta_u,
+            t.cutoff_delta_cp,
+            t.top_k,
+            t.multipv,
+            t.max_ply,
+            t.core_hours,
+            t.shards_at_300
+        );
+    }
+    Ok(())
+}
