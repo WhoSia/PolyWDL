@@ -146,3 +146,77 @@ mod tests {
         let i0 = cfg.priority(1.0, 0);
         assert!((i0 - 4.23 / 302_321.0).abs() < 1e-15);
         assert!((cfg.priority(0.5, 2) - 0.5 * i0).abs() < 1e-15);
+        let mut discounted = DoeConfig {
+            gamma: 0.5,
+            ..DoeConfig::default()
+        };
+        assert!((discounted.priority(1.0, 3) - i0 / 8.0).abs() < 1e-15);
+        discounted.gamma = 1.0;
+        discounted.c_override = Some(2.0);
+        assert!((discounted.priority(1.0, 0) - 4.23 / 2.0).abs() < 1e-15);
+        assert_eq!(
+            DoeConfig {
+                depth: 16,
+                ..DoeConfig::default()
+            }
+            .cost(),
+            560_586.0
+        );
+        assert_eq!(
+            DoeConfig {
+                depth: 18,
+                ..DoeConfig::default()
+            }
+            .cost(),
+            1_163_353.0
+        );
+    }
+
+    #[test]
+    fn bfs_order_ignores_the_priority_and_ranks_shallow_first() {
+        let cfg = DoeConfig {
+            order: Order::Bfs,
+            ..DoeConfig::default()
+        };
+        assert_eq!(cfg.priority(0.9, 1), -1.0);
+        assert_eq!(cfg.priority(0.1, 7), -7.0);
+        assert!(cfg.priority(0.1, 2) < cfg.priority(0.1, 1));
+        assert_eq!(Order::parse(" BFS ").unwrap(), Order::Bfs);
+        assert_eq!(Order::Doe.name(), "doe");
+        assert!(Order::parse("greedy").is_err());
+    }
+
+    #[test]
+    fn invalid_values_are_rejected() {
+        assert!(DoeConfig {
+            gamma: 0.0,
+            ..DoeConfig::default()
+        }
+        .validate()
+        .is_err());
+        assert!(DoeConfig {
+            gamma: 1.5,
+            ..DoeConfig::default()
+        }
+        .validate()
+        .is_err());
+        assert!(DoeConfig {
+            b_hat: 0.0,
+            ..DoeConfig::default()
+        }
+        .validate()
+        .is_err());
+        assert!(DoeConfig {
+            c_override: Some(0.0),
+            ..DoeConfig::default()
+        }
+        .validate()
+        .is_err());
+        assert!(DoeConfig {
+            multipv: 0,
+            ..DoeConfig::default()
+        }
+        .validate()
+        .is_err());
+    }
+}
