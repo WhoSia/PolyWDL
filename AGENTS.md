@@ -34,6 +34,8 @@ or secrets.
 - v0.9.1 spot-check and quarantine: `docs/SPOT_CHECK.md`, `src/audit_*.rs`,
   `shard_{collect,quarantine,report,tasks}.rs`, `cli_audit*.rs`,
   `scripts/commit_submission.py`, `spot_recheck.py`, `test_spot_check.py`
+- v0.9.2 contributor ban and engine pins: `src/shard_ban.rs`,
+  `profiles/engine_pins.json`, `tests/shard_ban.rs`, `tests/engine_pins.rs`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
