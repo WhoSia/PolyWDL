@@ -166,6 +166,43 @@ fn cli_plan_doe_exports_pending_frontier_tasks_with_fens() {
         assert_eq!(format!("{hash:016x}"), key, "{row}");
     }
     assert_ne!(field(rows[0], "key"), field(rows[1], "key"));
+    let priority = |row: &str| field(row, "priority").parse::<f64>().unwrap();
+    assert!(
+        priority(rows[0]) >= priority(rows[1]),
+        "highest priority first"
+    );
+}
+
+#[test]
+fn cli_plan_doe_task_export_starts_at_the_root_and_needs_max_tasks() {
+    let bin = env!("CARGO_BIN_EXE_polywdl");
+    let tasks = temp_dir("plan_tasks_root").join("tasks.jsonl");
+    let args = [
+        "plan-doe",
+        FIXTURE,
+        "--max-evals",
+        "0",
+        "--max-tasks",
+        "1",
+        "--tasks",
+    ];
+    let out = Command::new(bin).args(args).arg(&tasks).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = fs::read_to_string(&tasks).unwrap();
+    assert_eq!(text.lines().count(), 1);
+    assert!(text.contains("\"key\":\"463b96181691fc9c\""), "{text}");
+    assert!(text.contains("PPPPPPPP/RNBQKBNR w KQkq -"), "{text}");
+    let bad = Command::new(bin)
+        .args(["plan-doe", FIXTURE, "--tasks"])
+        .arg(&tasks)
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("--max-tasks"));
 }
 
 #[test]
