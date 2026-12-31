@@ -5,6 +5,7 @@ use std::path::Path;
 use polywdl::audit_check::audit;
 use polywdl::audit_header::{header_path, Header};
 use polywdl::audit_sample::AuditParams;
+use polywdl::shard_ban::record_failure;
 use polywdl::shard_manifest::Grid;
 
 pub fn cmd_spot_check(args: &[String]) -> Result<(), String> {
@@ -61,6 +62,9 @@ fn verify(grid: &Grid, shard: &str) -> Result<(), String> {
     );
     for key in &found.mismatches {
         println!("mismatch {key:016x}");
+    }
+    if !found.mismatches.is_empty() {
+        record_failure(&grid.root, &name, found.mismatches.len())?;
     }
     match found.passed() {
         true => Ok(()),
