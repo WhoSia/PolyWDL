@@ -229,3 +229,51 @@ pub fn close_book(entries: &[Entry], max_ply: Option<u32>) -> (Vec<Entry>, Closu
     }
     (out, stats)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::book::{read_book_bytes, validate_entries};
+    use crate::build::{build_book_from_jsonl, BuildConfig};
+    use crate::polyglot::encode_move;
+
+    const FIXTURE: &str = include_str!("../fixtures/lichess_v02_sample.jsonl");
+
+    fn fixture_book() -> Vec<Entry> {
+        let mut out = Vec::new();
+        build_book_from_jsonl(FIXTURE.as_bytes(), &mut out, &BuildConfig::default()).unwrap();
+        read_book_bytes(&out).unwrap()
+    }
+
+    fn key_after(moves: &str) -> u64 {
+        let mut pos = Position::start();
+        for token in moves.split_whitespace() {
+            pos = pos.apply_uci(token).unwrap();
+        }
+        pos.zobrist()
+    }
+
+    #[test]
+    fn built_book_is_closed_and_unchanged_by_close_book() {
+        let book = fixture_book();
+        let (closed, stats) = close_book(&book, None);
+        assert_eq!(closed, book);
+        assert_eq!(stats.dropped_unreachable_entries, 0);
+        assert_eq!(stats.dropped_illegal_entries, 0);
+        assert_eq!(stats.merged_duplicate_entries, 0);
+        assert_eq!(stats.rescaled_positions, 0);
+        assert_eq!(stats.output_entries, book.len());
+        assert_eq!(stats.output_positions, 44);
+    }
+
+    #[test]
+    fn depth_map_matches_the_fixture_build() {
+        let book = fixture_book();
+        let report = depth_map(&book, None);
+        assert_eq!(report.depths.len(), 129);
+        assert_eq!(report.max_depth, 17);
+        assert_eq!(report.illegal_moves, 0);
+        assert_eq!(report.transposition_edges, 2);
+    }
+
+    #[test]
