@@ -19,8 +19,11 @@ cat reuse.jsonl sf.jsonl | polywdl build-book -o book.bin
   lines. Failures are listed on stderr and the exit status is 1.
 - Resume: keys already in `--out` are skipped and a torn last line is removed.
   An older result weaker than the todo row is refused, because `build-book`
-  keeps the first record of a key. Engine version is not stored per record,
-  so do not mix engines in one output file.
+  keeps the first record of a key.
+- `<out>.engine.json` records the UCI engine name and version, SHA-256 of the
+  command's files, Threads, Hash, MultiPV, depth, script version and the time
+  of each run. A resume where any of these differ exits non-zero, and so does
+  a result file without the sidecar.
 - `--threads 1` (default) with `ucinewgame` per position keeps runs repeatable
   on the same engine binary.
 
