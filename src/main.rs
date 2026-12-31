@@ -1,8 +1,9 @@
 //! `polywdl` command line interface.
 //!
 //! Commands: `wdl`, `hash`, `stats`, `build-sample`, `build-book`,
-//! `seed-openings`, `plan-stockfish`.
+//! `seed-openings`, `plan-stockfish`, `coverage`.
 
+mod cli_coverage;
 mod cli_openings;
 
 use std::collections::HashSet;
@@ -40,6 +41,8 @@ USAGE:
     polywdl seed-openings <ECO.tsv>... -o <QUEUE.jsonl> [--max-ply 30]
     polywdl plan-stockfish <ECO.tsv>... --db <EVAL.jsonl|-> -o <TODO.jsonl>
         [--reuse <REUSE.jsonl>] [--min-depth 14] [--multipv 5] [--max-ply 30]
+    polywdl coverage <ECO.tsv>... --db <EVAL.jsonl> --book <BOOK.bin> [-o <ROWS.jsonl>]
+        [--seed-max-ply N] [the build-book tuning flags used for the book]
 
 `build-book` is the v0.2 production builder: pass 1 streams the JSONL and
 accumulates weighted positions; pass 2 walks breadth-first from the starting
@@ -76,6 +79,7 @@ fn main() -> ExitCode {
         "build-book" => cmd_build_book(&args[1..]),
         "seed-openings" => cli_openings::cmd_seed_openings(&args[1..]),
         "plan-stockfish" => cli_openings::cmd_plan_stockfish(&args[1..]),
+        "coverage" => cli_coverage::cmd_coverage(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
