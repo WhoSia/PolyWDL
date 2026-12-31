@@ -208,7 +208,8 @@ python3 scripts/run_stockfish_todo.py stockfish_todo.jsonl -o sf.jsonl --limit 2
 polywdl coverage a.tsv --db eval.jsonl --book book.bin -o coverage.jsonl
 ```
 
-See [docs/RUNNER_AND_COVERAGE_V0_4.md](docs/RUNNER_AND_COVERAGE_V0_4.md).
+See [docs/RUNNER_AND_COVERAGE_V0_4.md](docs/RUNNER_AND_COVERAGE_V0_4.md) and
+the [MultiPV comparison](docs/MULTIPV_COMPARISON.md).
 
 ## License
 
