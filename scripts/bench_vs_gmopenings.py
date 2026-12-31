@@ -422,3 +422,53 @@ def compare(book, base):
     return verdict
 
 
+def fmt(v):
+    if v is None:
+        return "n/a"
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    if isinstance(v, float):
+        return f"{v:.4f}".rstrip("0").rstrip(".")
+    if isinstance(v, int):
+        return f"{v:,}"
+    return str(v)
+
+
+def markdown(book, base, verdict):
+    lines = [
+        "| Metric | PolyWDL (ours) | GMopenings (baseline) | Outcome |",
+        "|---|---:|---:|---|",
+    ]
+    for row in verdict["rows"]:
+        lines.append(
+            f"| {row['metric']} | {fmt(row['ours'])} | {fmt(row['baseline'])} | {row['outcome']} |"
+        )
+    lines.append("")
+    lines.append(
+        f"Directional score: **{verdict['wins']} win / {verdict['losses']} loss / "
+        f"{verdict['ties']} tie** (non-directional rows are `n/a`)."
+    )
+    return "\n".join(lines) + "\n"
+
+
+def print_summary(name, res):
+    d = res["distribution"]
+    print(f"== {name}: {res['file']}")
+    print(f"   bytes={res['size_bytes']} entries={res['entries']} keys={res['unique_keys']} "
+          f"structural_ok={res['structural_ok']}")
+    print(f"   branching: mean={d['branching_mean']} max={d['branching_max']} "
+          f"single={d['single_move_pct']}% entropy_all={d['entropy_mean_all']} "
+          f"entropy_k>=2={d['entropy_mean_branching']} bits")
+    r = res["reachability"]
+    if r is None:
+        print("   reachability: skipped (pip install chess)")
+    else:
+        print(f"   reachable_keys={r['reachable_positions_with_entries']} unreachable={r['unreachable_key_groups']} "
+              f"({r['unreachable_pct']}%) unreachable_bytes={r['unreachable_bytes']} "
+              f"transposed_keys={r['multi_parent_keys']} max_depth={r['max_depth_ply']}")
+    if res["probe_summary"]:
+        s = res["probe_summary"]
+        print(f"   probes: {s['in_book']}/{s['probes']} in book ({s['coverage_pct']}%), "
+              f"mean moves {s['mean_moves_when_present']}")
+
+
