@@ -18,8 +18,10 @@ or secrets.
 - v0.5 engine sidecar (`scripts/engine_meta.py`), MultiPV data:
   `docs/MULTIPV_COMPARISON.md`
 - v0.6 compute grid: `docs/CONTRIBUTING_COMPUTE.md`, `SHARD_SCHEMA.md`,
-  `PROGRESS_SPEC.md`, `BUILD_SOURCE_MODES.md` (design only),
+  `PROGRESS_SPEC.md`, `BUILD_SOURCE_MODES.md`,
   `scripts/plan_shards.py`, `verify_shard.py`, `worker_stub.py`
+- v0.7 shard input: `src/shard_*.rs`, `json*.rs`, `cli_shards.rs`,
+  `tests/shard_*.rs`, `scripts/test_shard_build.py`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
