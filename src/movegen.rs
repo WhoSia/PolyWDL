@@ -479,10 +479,22 @@ impl Position {
             .find(|m| m.from == from && m.to == to && m.promo == promo)
     }
 
-    /// Parse a standard UCI move and resolve it against the legal move list.
+    /// Parse a UCI move and resolve it against the legal move list.
+    ///
+    /// Castling is accepted both as a king move (`e1g1`) and in the
+    /// UCI_Chess960 king-takes-rook form (`e1h1`) used by the Lichess eval DB.
     pub fn legal_move_from_uci(&self, uci: &str) -> Option<Move> {
         let mv = parse_uci_move(uci).ok()?;
-        self.find_legal(mv.from, mv.to, mv.promo)
+        let is_king = |p: Piece| p.kind == PieceKind::King && p.color == self.turn;
+        let to = match (mv.from, mv.to) {
+            _ if !self.squares[mv.from as usize].is_some_and(is_king) => mv.to,
+            (4, 7) => 6,
+            (4, 0) => 2,
+            (60, 63) => 62,
+            (60, 56) => 58,
+            _ => mv.to,
+        };
+        self.find_legal(mv.from, to, mv.promo)
     }
 
     /// Apply a standard UCI move (e.g. `e2e4`, `e7e8q`, `e1g1`).
