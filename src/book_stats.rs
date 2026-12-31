@@ -47,3 +47,88 @@ pub struct BookStats {
     pub max_depth: u32,
     pub depth_histogram: Vec<(u32, usize)>,
 }
+
+/// Compute the diagnostics of a book.
+pub fn book_stats(entries: &[Entry], max_ply: Option<u32>) -> BookStats {
+    let mut weights: BTreeMap<u64, Vec<u16>> = BTreeMap::new();
+    for e in entries {
+        weights.entry(e.key).or_default().push(e.weight);
+    }
+    let mut branch_hist: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut single = 0usize;
+    let mut max_branch = 0usize;
+    let mut ent_sum = 0.0f64;
+    let mut ent_branch_sum = 0.0f64;
+    let mut ent_branch_count = 0usize;
+    let mut ent_max = 0.0f64;
+    let mut branch_sum_ge2 = 0usize;
+    for ws in weights.values() {
+        let k = ws.len();
+        *branch_hist.entry(k).or_insert(0) += 1;
+        max_branch = max_branch.max(k);
+        if k == 1 {
+            single += 1;
+        }
+        let h = entropy_bits(ws);
+        ent_sum += h;
+        ent_max = ent_max.max(h);
+        if k >= 2 {
+            ent_branch_sum += h;
+            ent_branch_count += 1;
+            branch_sum_ge2 += k;
+        }
+    }
+    let positions = weights.len();
+    let walk = depth_map(entries, max_ply);
+    let reachable_with_entries = walk
+        .depths
+        .keys()
+        .filter(|k| weights.contains_key(k))
+        .count();
+    let mut depth_hist: HashMap<u32, usize> = HashMap::new();
+    for &d in walk.depths.values() {
+        *depth_hist.entry(d).or_insert(0) += 1;
+    }
+    let mut depth_histogram: Vec<(u32, usize)> = depth_hist.into_iter().collect();
+    depth_histogram.sort_unstable();
+    BookStats {
+        positions,
+        entries: entries.len(),
+        max_branch,
+        single_move_positions: single,
+        single_move_pct: if positions == 0 {
+            0.0
+        } else {
+            100.0 * single as f64 / positions as f64
+        },
+        branching_mean: if positions == 0 {
+            0.0
+        } else {
+            entries.len() as f64 / positions as f64
+        },
+        branching_mean_ge2: if ent_branch_count == 0 {
+            0.0
+        } else {
+            branch_sum_ge2 as f64 / ent_branch_count as f64
+        },
+        branching_histogram: branch_hist.into_iter().collect(),
+        entropy_mean_all: if positions == 0 {
+            0.0
+        } else {
+            ent_sum / positions as f64
+        },
+        entropy_mean_branching: if ent_branch_count == 0 {
+            0.0
+        } else {
+            ent_branch_sum / ent_branch_count as f64
+        },
+        entropy_max: ent_max,
+        reachable_positions: walk.depths.len(),
+        reachable_with_entries,
+        unreachable_positions: positions.saturating_sub(reachable_with_entries),
+        transposition_edges: walk.transposition_edges,
+        illegal_moves: walk.illegal_moves,
+        max_depth: walk.max_depth,
+        depth_histogram,
+    }
+}
