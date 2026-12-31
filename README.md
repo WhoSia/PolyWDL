@@ -297,6 +297,20 @@ hold fewer than 5,573.
 `--quarantine-contributor` and the planned effect of a stricter default are in
 `docs/SPOT_CHECK.md`.
 
+## v0.9.3: frontier tasks
+
+```sh
+polywdl plan-doe evals.jsonl --max-tasks 1500 --tasks tasks.jsonl --summary sum.json
+python3 scripts/plan_shards.py tasks.jsonl --root newgrid --depth 14 \
+    --engine-pins profiles/engine_pins.json --keep-order
+```
+
+`--tasks` writes the pending frontier of `plan-doe` as evaluation tasks
+(`key`, `fen`, `ply`, `r_dag`, `priority`). On the 15 server shards (5,573
+evaluations) only 2,585 positions (46.38%) reached the book; the frontier
+order reaches the same book from 2,585 evaluations (100.00%). See
+[docs/FRONTIER_TASKS_V0_9_3.md](docs/FRONTIER_TASKS_V0_9_3.md).
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
