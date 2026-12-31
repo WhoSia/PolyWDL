@@ -21,7 +21,8 @@ works as before.
 - A submission is read only through its receipt in `grid/verified/`. The
   builder checks the manifest, task file and submission hashes, then every
   record again (fields, key, legal moves, engine pin, depth, line count).
-  A mismatch stops the build.
+  Since 0.9.1 a shard with a mismatch is quarantined, not built, and the
+  other shards go on. See `docs/SPOT_CHECK.md`.
 - Submissions without a receipt are not opened. They are only counted.
 - All roots must pin the same engine name and version, or the build stops.
 

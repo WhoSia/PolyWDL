@@ -12,6 +12,8 @@ Machine-readable record schema: `schemas/eval_shard_v1.json`.
 | `grid/submissions/<shard>.<who>.jsonl` | records, one per task |
 | `grid/priors/*.jsonl` | `lichess_cloud` records |
 | `grid/verified/<shard>.json` | receipt with submission and manifest SHA-256 |
+| `grid/commits/`, `grid/reveals/` | commit-reveal of a submission |
+| `grid/spot_checks/` | audit plan and re-evaluations, maintainer only |
 | `grid/work/` | local checkpoints, not committed |
 
 ## Manifest

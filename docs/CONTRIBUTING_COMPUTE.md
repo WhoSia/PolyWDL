@@ -46,22 +46,13 @@ merged. Two people can compute one shard; that wastes time but corrupts nothing.
 1. Reject a pull request that edits or deletes an existing submission
    (`git diff --diff-filter=MD --name-only main -- grid/submissions` is empty).
 2. `python3 scripts/verify_shard.py grid/submissions/<file>`.
-3. Spot-check (below). Only then run step 2 again with `--receipt`.
+3. Spot-check (`docs/SPOT_CHECK.md`). Only then run step 2 again with `--receipt`.
 4. `python3 scripts/render_progress.py`.
 
 A receipt is a statement by whoever wrote it, not proof. Accept receipts only
 from the maintainer. "Verified" does not mean CI verified: there is no workflow.
 
-## Spot-check (specified, not automated)
+## Spot-check
 
-- After the submission is fixed, pick `N = max(10, 2 % of the shard)` positions
-  (all if fewer) with a fresh random seed the contributor could not know.
-- Re-evaluate them with a pinned binary, the record's depth, MultiPV and hash,
-  Threads 1, and `ucinewgame` before each position.
-- Same binary and `threads = 1`: moves, `cp`/`mate`, WDL and nodes must match
-  exactly. Any mismatch rejects the whole file.
-- Otherwise there is no calibrated tolerance yet. Do not accept such records
-  until one is measured.
-
-On one machine, Stockfish 16 reproduced a 4-position shard exactly. Stockfish 19,
-other machines and other platform builds have not been checked.
+Automated since 0.9.1: see `docs/SPOT_CHECK.md`. Contributors commit to a
+finished file before the maintainer draws the positions to re-evaluate.
