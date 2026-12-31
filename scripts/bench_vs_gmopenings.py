@@ -214,3 +214,55 @@ def reach_metrics(by_key):
         child_key = chess.polyglot.zobrist_hash(board)
         if child_key in visited:
             transposition_edges += 1
+            parent = first_parent.get(child_key)
+            if parent is not None and parent != key and child_key not in multi_parent:
+                multi_parent.add(child_key)
+            board.pop()
+            continue
+        d = depth + 1
+        visited[child_key] = d
+        first_parent[child_key] = key
+        depth_hist[d] += 1
+        if d > max_depth:
+            max_depth = d
+        child_kids = children_of(child_key)
+        reach_branch[len(child_kids)] += 1
+        if not child_kids:
+            leaves += 1
+            board.pop()
+            continue
+        expanded.add(child_key)
+        frames.append([child_key, d, child_kids, 0])
+
+    reachable_with_entries = [k for k in visited if k in by_key]
+    unreachable_keys = [k for k in by_key if k not in visited]
+    reach_entries = sum(len(by_key[k]) for k in reachable_with_entries)
+    unreach_entries = sum(len(by_key[k]) for k in unreachable_keys)
+    total_entries = sum(len(v) for v in by_key.values())
+    reach_single = sum(1 for k in reachable_with_entries if len(by_key[k]) == 1)
+    reach_ent = [entropy_bits([w for _, w in by_key[k]]) for k in reachable_with_entries
+                 if len(by_key[k]) >= 2]
+    unique = len(by_key)
+    return {
+        "reachable_positions": len(visited),
+        "reachable_positions_with_entries": len(reachable_with_entries),
+        "reachable_leaves_no_entries": leaves,
+        "reachable_entries": reach_entries,
+        "unreachable_key_groups": unique - len(reachable_with_entries),
+        "unreachable_pct": round(100.0 * (unique - len(reachable_with_entries)) / unique, 2) if unique else 0.0,
+        "unreachable_entries": unreach_entries,
+        "unreachable_entries_pct": round(100.0 * unreach_entries / total_entries, 2) if total_entries else 0.0,
+        "unreachable_bytes": unreach_entries * 16,
+        "reachable_bytes": reach_entries * 16,
+        "illegal_moves_on_reachable": illegal,
+        "transposition_edges": transposition_edges,
+        "multi_parent_keys": len(multi_parent),
+        "transposition_pct": round(100.0 * len(multi_parent) / len(visited), 2) if visited else 0.0,
+        "max_depth_ply": max_depth,
+        "depth_histogram": {str(k): v for k, v in sorted(depth_hist.items())},
+        "reachable_branching_histogram": {str(k): v for k, v in sorted(reach_branch.items())},
+        "reachable_single_move_pct": round(100.0 * reach_single / len(reachable_with_entries), 2) if reachable_with_entries else 0.0,
+        "reachable_entropy_mean_branching": round(sum(reach_ent) / len(reach_ent), 4) if reach_ent else 0.0,
+    }
+
+
