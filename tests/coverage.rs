@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 
 use polywdl::book::read_book_bytes;
-use polywdl::build::{build_book_from_jsonl, BuildConfig};
+use polywdl::build::{accumulate, build_book_from_jsonl, BuildConfig, CutCounts};
 use polywdl::coverage::{classify, Evidence, Fate};
 use polywdl::movegen::Position;
 use polywdl::openings::SeedSet;
+use polywdl::sha256::Sha256;
 
 fn key(moves: &str) -> u64 {
     let mut pos = Position::start();
@@ -93,4 +94,16 @@ fn every_fate_is_told_apart() {
         classify(&seeds, &entries, &found, 1)[&key("e2e4")].fate,
         Fate::MaxPly
     );
+}
+
+#[test]
+fn cutoff_removals_are_counted_by_the_limit_exceeded() {
+    let db = record("", &[("e2e4", 30), ("a2a4", -300)]);
+    let (nodes, _) =
+        accumulate(db.as_bytes(), &BuildConfig::default(), &mut Sha256::new()).unwrap();
+    let both = CutCounts {
+        both: 1,
+        ..CutCounts::default()
+    };
+    assert_eq!(nodes[&key("")].cut, both);
 }
