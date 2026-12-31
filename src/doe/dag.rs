@@ -71,6 +71,8 @@ pub struct DagCounts {
 pub struct ReachDag {
     pub nodes: HashMap<u64, DagNode>,
     pub counts: DagCounts,
+    /// Four-field FEN of a node first seen as a child, for frontier task export.
+    pub fens: HashMap<u64, String>,
 }
 
 impl ReachDag {
@@ -123,6 +125,16 @@ impl ReachDag {
         self.nodes
             .get(&key)
             .is_some_and(|n| n.status == NodeStatus::Expanded)
+    }
+
+    /// Remember the FEN of a node the first time an edge reaches it.
+    pub fn set_fen(&mut self, key: u64, fen: String) {
+        self.fens.entry(key).or_insert(fen);
+    }
+
+    /// The FEN recorded for `key`, if the node was seen as a child (or root).
+    pub fn fen(&self, key: u64) -> Option<&str> {
+        self.fens.get(&key).map(String::as_str)
     }
 
     /// Mark a frontier node as evaluated with these kept-move edges.
