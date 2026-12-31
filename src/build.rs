@@ -33,7 +33,9 @@ use crate::movegen::Position;
 use crate::polyglot::{Entry, ENTRY_SIZE};
 use crate::sha256::{sha256_hex, Sha256};
 use crate::sidecar::{SearchHonesty, SearchInfo};
-use crate::weighting::{assign_weights, Candidate, WeightConfig, DEFAULT_MAX_PLY, DEFAULT_MULTIPV};
+use crate::weighting::{
+    assign_weights, Candidate, DropReason, WeightConfig, DEFAULT_MAX_PLY, DEFAULT_MULTIPV,
+};
 use crate::zobrist::hash_fen;
 
 /// Schema identifier written into `manifest.json`.
@@ -46,6 +48,16 @@ pub struct Node {
     pub moves: Vec<(u16, u16)>,
     /// Search effort of the eval block the weights came from.
     pub search: SearchInfo,
+    /// PV candidates the blunder cutoff removed.
+    pub cut: CutCounts,
+}
+
+/// Cutoff removals by the limit a move exceeded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CutCounts {
+    pub delta_u_only: u32,
+    pub delta_cp_only: u32,
+    pub both: u32,
 }
 
 /// Configuration of a `build-book` run. `Default` is the confirmed v0.2
@@ -261,7 +273,15 @@ fn ingest_line(
         return;
     }
     let moves = outcome.moves.iter().map(|m| (m.mv, m.weight)).collect();
-    nodes.insert(key, Node { moves, search });
+    let mut cut = CutCounts::default();
+    for dropped in &outcome.dropped {
+        match dropped.reason {
+            DropReason::DeltaU => cut.delta_u_only += 1,
+            DropReason::DeltaCp => cut.delta_cp_only += 1,
+            DropReason::Both => cut.both += 1,
+        }
+    }
+    nodes.insert(key, Node { moves, search, cut });
     report.positions_accepted += 1;
 }
 
