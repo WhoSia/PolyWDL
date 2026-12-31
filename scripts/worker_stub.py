@@ -54,7 +54,7 @@ def main(argv=None):
         print("dry run: nothing was started or written (add --run)")
         return 0
     engine = shutil.which(args.engine)
-    if not engine or grid.sha256_file(engine) not in manifest["engine"]["sha256"]:
+    if not engine or grid.sha256_file(engine) not in grid.pins(manifest["engine"]):
         raise SystemExit("engine not found, or its SHA-256 is not pinned by the manifest")
     stop = []
 
