@@ -1,0 +1,10 @@
+{
+  "schema": "polywdl.engine_pins.v1",
+  "note": "SHA-256 of the official sf_19 x86-64-universal executables, per platform",
+  "name": "Stockfish 19",
+  "version": "19",
+  "sha256": {
+    "windows": "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0",
+    "linux": "0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19"
+  }
+}
