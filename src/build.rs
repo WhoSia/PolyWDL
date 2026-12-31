@@ -106,6 +106,8 @@ pub struct BuildConfig {
     pub min_material: u32,
     /// Reject positions with fewer pieces on the board.
     pub min_pieces: u32,
+    /// Name of the `--profile` preset that seeded the tuning, if any.
+    pub profile: Option<String>,
 }
 
 impl Default for BuildConfig {
@@ -118,6 +120,7 @@ impl Default for BuildConfig {
             min_knodes: 0,
             min_material: 0,
             min_pieces: 0,
+            profile: None,
         }
     }
 }
