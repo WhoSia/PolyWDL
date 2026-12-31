@@ -175,6 +175,13 @@ src/movegen.rs        legal move generation, position transitions, Polyglot move
 src/build.rs          build-book: pass 1 accumulate, pass 2 BFS prune, manifest
 src/sha256.rs         minimal SHA-256 (std only)
 src/main.rs           polywdl CLI
+src/doe/              v0.9 DOE planner (config, heap, dag, evalmap, expand, report, tier)
+src/cli_doe.rs        polywdl plan-doe / tiers CLI
+profiles/tier_profiles.json  published Tier S/M/L presets (polywdl.tiers.v1)
+tests/doe_diamond.rs  DOE diamond transposition integration tests
+tests/cli_plan_doe.rs CLI tests for plan-doe and tiers
+docs/V0_9_DOE_AND_TIERS.md      v0.9 guide (formula, CLI, presets)
+docs/DOE_DAG_V09_BENCHMARK.md   DOE vs BFS sweep, Tier vs GMopenings
 scripts/audit_book.py        book auditor (stdlib + optional python-chess BFS)
 scripts/test_audit_book.py   auditor unit tests
 scripts/verify_with_python_chess.py  Zobrist vector + reader cross-check
@@ -246,6 +253,26 @@ depth; `build-book` prints the same line plus `truncation:` reasons.
 Profiles: `balanced` (default), `sharp`, `wide`, `tournament`.
 See [docs/V0_8_CLOSURE_AND_PROFILES.md](docs/V0_8_CLOSURE_AND_PROFILES.md)
 and [docs/BENCH_VS_GMOPENINGS.md](docs/BENCH_VS_GMOPENINGS.md).
+
+## v0.9: drop-out expansion, DAG reach merge and the Tier presets
+
+```sh
+polywdl plan-doe evals.jsonl --max-evals 500 --max-tasks 20 -o plan.jsonl --summary summary.json
+polywdl plan-doe evals.jsonl --order bfs --max-evals 500
+polywdl plan-doe evals.jsonl --profile tier-s --max-evals 200
+polywdl tiers --json
+polywdl build-book evals.jsonl -o book.bin --profile tier-s
+```
+
+`plan-doe` orders the evaluation queue by `I(v) = R_dag(v) * B / C * gamma^ply`
+(reach in the transposition DAG, expected new entries, SF19 bench cost). A
+transposed key is created once and its reach merges from every path; an
+already evaluated key is never evaluated again (the delta propagates through
+its edges at cost 0). `--order bfs` is the layer baseline. `tier-s`, `tier-m`
+and `tier-l` are the Tier S/M/L presets (`profiles/tier_profiles.json`, the
+new `--top-k` cap), usable from `plan-doe` and from `build-book --profile`.
+See [docs/V0_9_DOE_AND_TIERS.md](docs/V0_9_DOE_AND_TIERS.md) and the measured
+benchmark [docs/DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md).
 
 ## License
 
