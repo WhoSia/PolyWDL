@@ -3,7 +3,7 @@
 //! Every line is replayed from the start position; positions at ply
 //! `< max_ply` are merged on the Polyglot Zobrist key.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::movegen::Position;
 use crate::san::{movetext_tokens, resolve_san};
@@ -28,6 +28,8 @@ pub struct Seed {
 #[derive(Clone, Debug, Default)]
 pub struct SeedSet {
     seeds: BTreeMap<u64, Seed>,
+    /// `(parent key, Polyglot move, child key)` between seeds.
+    edges: BTreeSet<(u64, u16, u64)>,
     pub opening_lines: usize,
 }
 
@@ -54,8 +56,12 @@ impl SeedSet {
         let mut pos = Position::start();
         let mut tokens = movetext_tokens(pgn);
         let mut seen = HashSet::new();
+        let mut came_from = None;
         for ply in 0..max_ply {
             let key = pos.zobrist();
+            if let Some((parent, mv)) = came_from {
+                self.edges.insert((parent, mv, key));
+            }
             if seen.insert(key) {
                 let seed = self.seeds.entry(key).or_insert_with(|| Seed {
                     key,
@@ -70,9 +76,16 @@ impl SeedSet {
                 seed.lines += 1;
             }
             let Some(san) = tokens.next() else { break };
-            pos = pos.apply(resolve_san(&pos, san)?);
+            let mv = resolve_san(&pos, san)?;
+            came_from = Some((key, pos.encode_polyglot(mv)));
+            pos = pos.apply(mv);
         }
         Ok(())
+    }
+
+    /// Moves played between seeds, in key order.
+    pub fn edges(&self) -> impl Iterator<Item = (u64, u16, u64)> + '_ {
+        self.edges.iter().copied()
     }
 
     /// Priority queue: more lines first, then shallower ply, then key.
