@@ -79,3 +79,84 @@ pub const TIER_L: TierPreset = TierPreset {
     eval_depth: 16,
     positions: 1_500_000,
     entries: 4_153_846,
+    target_bytes: 66_460_000,
+    mean_kept: 2.769,
+    core_hours: 227.1,
+    shards_at_300: 5_000,
+    multi_branch_positions_est: 1_380_000,
+};
+
+/// Every official tier, in order.
+pub const TIER_PRESETS: [TierPreset; 3] = [TIER_S, TIER_M, TIER_L];
+
+impl TierPreset {
+    /// Look up a tier (`tier-s`, `tiers`, `TIER_M`, ... are all accepted).
+    pub fn parse(text: &str) -> Result<&'static TierPreset, String> {
+        let key: String = text
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
+        TIER_PRESETS
+            .iter()
+            .find(|t| key == t.name.replace('-', ""))
+            .ok_or_else(|| format!("unknown tier '{text}' (expected tier-s, tier-m or tier-l)"))
+    }
+
+    /// Apply the preset's rule and evaluation depth to a `plan-doe` config.
+    pub fn apply(&self, cfg: &mut DoeConfig) {
+        cfg.weight.tau = self.tau;
+        cfg.weight.cutoff_delta_u = self.cutoff_delta_u;
+        cfg.weight.cutoff_delta_cp = self.cutoff_delta_cp;
+        cfg.weight.top_k = Some(self.top_k);
+        cfg.multipv = self.multipv;
+        cfg.max_ply = self.max_ply;
+        cfg.depth = self.eval_depth;
+    }
+
+    /// The `build-book --profile` entry carrying the same rule.
+    pub fn book_profile(&self) -> BookProfile {
+        BookProfile::parse(self.name).expect("tier profile is registered in profile.rs")
+    }
+}
+
+fn tier_object(t: &TierPreset) -> String {
+    format!(
+        "  {{\n\
+         \x20   \"name\": \"{name}\",\n\
+         \x20   \"label\": \"{label}\",\n\
+         \x20   \"wdl_model\": \"sf19\",\n\
+         \x20   \"tau\": {tau},\n\
+         \x20   \"cutoff_delta_u\": {cutu},\n\
+         \x20   \"cutoff_delta_cp\": {cutcp},\n\
+         \x20   \"top_k\": {topk},\n\
+         \x20   \"multipv\": {multipv},\n\
+         \x20   \"max_ply\": {maxply},\n\
+         \x20   \"eval_depth\": {depth},\n\
+         \x20   \"positions\": {positions},\n\
+         \x20   \"entries\": {entries},\n\
+         \x20   \"target_bytes\": {bytes},\n\
+         \x20   \"mean_kept\": {kept},\n\
+         \x20   \"core_hours\": {hours},\n\
+         \x20   \"shards_at_300\": {shards},\n\
+         \x20   \"multi_branch_positions_est\": {multi}\n\
+         \x20 }}",
+        name = t.name,
+        label = t.label,
+        tau = crate::build::json_f64(t.tau),
+        cutu = crate::build::json_f64(t.cutoff_delta_u),
+        cutcp = t.cutoff_delta_cp,
+        topk = t.top_k,
+        multipv = t.multipv,
+        maxply = t.max_ply,
+        depth = t.eval_depth,
+        positions = t.positions,
+        entries = t.entries,
+        bytes = t.target_bytes,
+        kept = crate::build::json_f64(t.mean_kept),
+        hours = crate::build::json_f64(t.core_hours),
+        shards = t.shards_at_300,
+        multi = t.multi_branch_positions_est,
+    )
+}
