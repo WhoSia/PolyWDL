@@ -3,15 +3,16 @@
 use std::fs;
 use std::path::PathBuf;
 
+use polywdl::shard_ban::Policy;
 use polywdl::shard_select::SourceMode;
-use polywdl::shard_source::{load_with, ShardInput};
+use polywdl::shard_source::{load_policy, ShardInput};
 
 #[derive(Default)]
 pub struct ShardArgs {
     roots: Vec<PathBuf>,
     mode: Option<SourceMode>,
     selected_out: Option<String>,
-    require_spot_check: bool,
+    policy: Policy,
 }
 
 impl ShardArgs {
@@ -21,7 +22,8 @@ impl ShardArgs {
             "--shards" => self.roots.push(crate::next_arg(args, i)?.into()),
             "--source-mode" => self.mode = Some(SourceMode::parse(crate::next_arg(args, i)?)?),
             "--selected-out" => self.selected_out = Some(crate::next_arg(args, i)?.to_string()),
-            "--require-spot-check" => self.require_spot_check = true,
+            "--require-spot-check" => self.policy.require_spot_check = true,
+            "--quarantine-contributor" => self.policy.quarantine_contributor = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -30,9 +32,12 @@ impl ShardArgs {
     /// `None` when building from plain JSONL.
     pub fn load(&self, input: Option<&str>) -> Result<Option<(ShardInput, SourceMode)>, String> {
         if self.roots.is_empty() {
-            if self.mode.is_some() || self.selected_out.is_some() || self.require_spot_check {
+            if self.mode.is_some()
+                || self.selected_out.is_some()
+                || self.policy != Policy::default()
+            {
                 return Err(
-                    "--source-mode, --selected-out and --require-spot-check need --shards"
+                    "--source-mode, --selected-out and shard policy flags need --shards"
                         .to_string(),
                 );
             }
@@ -42,7 +47,7 @@ impl ShardArgs {
             return Err("give either an input JSONL or --shards".to_string());
         }
         let mode = self.mode.unwrap_or(SourceMode::PinnedOnly);
-        let shards = load_with(&self.roots, mode, self.require_spot_check)?;
+        let shards = load_policy(&self.roots, mode, self.policy)?;
         for q in &shards.report.quarantined {
             eprintln!("quarantined (root {}): {}", q.root, q.reason);
         }
