@@ -6,6 +6,7 @@
 mod cli_coverage;
 mod cli_openings;
 mod cli_shards;
+mod cli_v08;
 
 use std::collections::HashSet;
 use std::env;
@@ -41,6 +42,8 @@ USAGE:
         [--min-depth 0] [--min-knodes 0] [--min-material 0] [--min-pieces 0]
     polywdl build-book --shards <ROOT>... -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior]
+    polywdl book-stats <BOOK.bin> [--json <OUT.json>]
+    polywdl close <BOOK.bin> -o <OUT.bin> [--max-ply N] [--json <STATS.json>]
     polywdl seed-openings <ECO.tsv>... -o <QUEUE.jsonl> [--max-ply 30]
     polywdl plan-stockfish <ECO.tsv>... --db <EVAL.jsonl|-> -o <TODO.jsonl>
         [--reuse <REUSE.jsonl>] [--min-depth 14] [--multipv 5] [--max-ply 30]
@@ -83,6 +86,8 @@ fn main() -> ExitCode {
         "seed-openings" => cli_openings::cmd_seed_openings(&args[1..]),
         "plan-stockfish" => cli_openings::cmd_plan_stockfish(&args[1..]),
         "coverage" => cli_coverage::cmd_coverage(&args[1..]),
+        "close" => cli_v08::cmd_close(&args[1..]),
+        "book-stats" => cli_v08::cmd_book_stats(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
