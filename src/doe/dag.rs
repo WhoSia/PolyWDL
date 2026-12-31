@@ -152,3 +152,80 @@ impl ReachDag {
         cfg: &DoeConfig,
     ) {
         match self.nodes.get(&child_key).map(|n| n.ply) {
+            None => {
+                let node = DagNode {
+                    key: child_key,
+                    ply: child_ply,
+                    r: delta,
+                    version: 0,
+                    status: NodeStatus::Frontier,
+                    no_record: false,
+                    edges: Vec::new(),
+                };
+                heap.push(Self::snapshot(&node, cfg));
+                self.nodes.insert(child_key, node);
+                self.counts.created_nodes += 1;
+            }
+            Some(ply) if ply == child_ply => {
+                self.counts.transposition_edges += 1;
+                self.propagate(child_key, delta, heap, cfg);
+            }
+            Some(_) => self.counts.repetition_edges += 1,
+        }
+    }
+
+    /// Add `delta` to a known node, then to its descendants when expanded.
+    fn propagate(&mut self, key: u64, delta: f64, heap: &mut DoeHeap, cfg: &DoeConfig) {
+        let Some(node) = self.nodes.get_mut(&key) else {
+            return;
+        };
+        node.r += delta;
+        match node.status {
+            NodeStatus::Frontier => {
+                node.version += 1;
+                let item = Self::snapshot(node, cfg);
+                self.counts.frontier_merges += 1;
+                heap.push(item);
+            }
+            NodeStatus::Expanded => {
+                let ply = node.ply;
+                let edges = node.edges.clone();
+                self.counts.reused_evaluated += 1;
+                for e in edges {
+                    let child_ply = ply + 1;
+                    if self.nodes.get(&e.key).is_some_and(|n| n.ply == child_ply) {
+                        self.propagate(e.key, delta * e.q, heap, cfg);
+                    }
+                }
+            }
+            NodeStatus::Leaf => self.counts.leaf_merges += 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doe::config::Order;
+
+    fn cfg() -> DoeConfig {
+        DoeConfig::default()
+    }
+
+    fn edge(mv: u16, key: u64, q: f64) -> ChildEdge {
+        ChildEdge { mv, key, q }
+    }
+
+    #[test]
+    fn diamond_paths_sum_and_the_second_edge_is_a_transposition() {
+        let cfg = cfg();
+        let mut dag = ReachDag::new();
+        let mut heap = DoeHeap::new();
+        heap.push(dag.insert_root(1, &cfg));
+        // root -> a (0.5), root -> b (0.25)
+        dag.add_edge(10, 1, 0.5, &mut heap, &cfg);
+        dag.add_edge(20, 1, 0.25, &mut heap, &cfg);
+        // a -> x (0.4), b -> x (0.8)  => R(x) = 0.5*0.4 + 0.25*0.8 = 0.40
+        dag.add_edge(30, 2, 0.5 * 0.4, &mut heap, &cfg);
+        dag.add_edge(30, 2, 0.25 * 0.8, &mut heap, &cfg);
+        assert!((dag.nodes[&30].r - 0.40).abs() < 1e-15);
