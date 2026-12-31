@@ -17,6 +17,9 @@ or secrets.
   `cli_coverage.rs`)
 - v0.5 engine sidecar (`scripts/engine_meta.py`), MultiPV data:
   `docs/MULTIPV_COMPARISON.md`
+- v0.6 compute grid: `docs/CONTRIBUTING_COMPUTE.md`, `SHARD_SCHEMA.md`,
+  `PROGRESS_SPEC.md`, `BUILD_SOURCE_MODES.md` (design only),
+  `scripts/plan_shards.py`, `verify_shard.py`, `worker_stub.py`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
@@ -63,6 +66,16 @@ python3 scripts/verify_with_python_chess.py --book /tmp/book.bin  # pip install 
    Zobrist key, entries emitted only for positions reached at depth
    `< max_ply`, and every unreachable key dropped (100% reachability). The
    manifest SHA-256 of the `.bin` is deterministic across runs.
+
+## Compute grid: hard invariants
+
+Details in `docs/CONTRIBUTING_COMPUTE.md`.
+
+- (a) Deterministic shards; claims expire after 48 h.
+- (b) `pinned_sf` and `lichess_cloud` stay labelled; a prior never overwrites.
+- (c) Full engine metadata; no mixed engine versions.
+- (d) Opt-in only: explicit caps and `--run`; no background, download or telemetry.
+- (e) Append-only submissions, verifier, random spot-check.
 
 ## Conventions
 
