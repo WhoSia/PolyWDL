@@ -34,6 +34,12 @@ def sha256_file(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def pins(engine):
+    """Accepted binaries: `engine.sha256` is a list or a {platform: hash} map."""
+    sha = engine["sha256"]
+    return set(sha.values() if isinstance(sha, dict) else sha)
+
+
 def manifest_path(root):
     return os.path.join(root, "tasks", "shards", "manifest.json")
 
