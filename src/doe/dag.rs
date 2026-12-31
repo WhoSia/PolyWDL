@@ -229,3 +229,80 @@ mod tests {
         dag.add_edge(30, 2, 0.5 * 0.4, &mut heap, &cfg);
         dag.add_edge(30, 2, 0.25 * 0.8, &mut heap, &cfg);
         assert!((dag.nodes[&30].r - 0.40).abs() < 1e-15);
+        assert_eq!(dag.counts.transposition_edges, 1);
+        assert_eq!(dag.counts.frontier_merges, 1);
+        assert_eq!(dag.counts.created_nodes, 4);
+        assert_eq!(dag.nodes[&30].version, 1);
+        assert_eq!(heap.len(), 5); // root, a, b, x and the refreshed x snapshot
+    }
+
+    #[test]
+    fn a_late_delta_propagates_through_an_expanded_node_at_zero_cost() {
+        let cfg = cfg();
+        let mut dag = ReachDag::new();
+        let mut heap = DoeHeap::new();
+        dag.insert_root(1, &cfg);
+        dag.add_edge(10, 1, 0.5, &mut heap, &cfg); // a
+        dag.mark_expanded(10, vec![edge(1, 100, 0.6), edge(2, 101, 0.4)]);
+        dag.add_edge(100, 2, 0.5 * 0.6, &mut heap, &cfg);
+        dag.add_edge(101, 2, 0.5 * 0.4, &mut heap, &cfg);
+        assert!(dag.is_evaluated(10));
+        // Second path into the already expanded node a: delta 0.2.
+        dag.add_edge(10, 1, 0.2, &mut heap, &cfg);
+        assert_eq!(dag.counts.reused_evaluated, 1);
+        assert!((dag.nodes[&10].r - 0.7).abs() < 1e-15);
+        assert!((dag.nodes[&100].r - 0.7 * 0.6).abs() < 1e-15);
+        assert!((dag.nodes[&101].r - 0.7 * 0.4).abs() < 1e-15);
+        assert_eq!(dag.counts.frontier_merges, 2);
+        assert_eq!(dag.nodes[&100].version, 1);
+    }
+
+    #[test]
+    fn a_same_key_edge_on_another_ply_is_a_skipped_repetition() {
+        let cfg = cfg();
+        let mut dag = ReachDag::new();
+        let mut heap = DoeHeap::new();
+        dag.insert_root(1, &cfg);
+        dag.add_edge(1, 4, 0.01, &mut heap, &cfg); // back to the root key at ply 4
+        assert_eq!(dag.counts.repetition_edges, 1);
+        assert_eq!(dag.counts.transposition_edges, 0);
+        assert_eq!(dag.nodes[&1].r, 1.0);
+        assert_eq!(dag.nodes.len(), 1);
+    }
+
+    #[test]
+    fn layer_mass_sums_to_one_when_every_node_is_expanded() {
+        let cfg = cfg();
+        let mut dag = ReachDag::new();
+        let mut heap = DoeHeap::new();
+        dag.insert_root(1, &cfg);
+        dag.add_edge(2, 1, 0.6, &mut heap, &cfg);
+        dag.add_edge(3, 1, 0.4, &mut heap, &cfg);
+        dag.mark_expanded(2, vec![edge(1, 4, 1.0)]);
+        dag.mark_expanded(3, vec![edge(1, 4, 0.5), edge(2, 5, 0.5)]);
+        dag.add_edge(4, 2, 0.6 * 1.0, &mut heap, &cfg);
+        dag.add_edge(4, 2, 0.4 * 0.5, &mut heap, &cfg);
+        dag.add_edge(5, 2, 0.4 * 0.5, &mut heap, &cfg);
+        let layer1 = dag.nodes[&2].r + dag.nodes[&3].r;
+        let layer2 = dag.nodes[&4].r + dag.nodes[&5].r;
+        assert!((layer1 - 1.0).abs() < 1e-15);
+        assert!((layer2 - 1.0).abs() < 1e-15);
+        assert_eq!(dag.counts.transposition_edges, 1);
+    }
+
+    #[test]
+    fn bfs_snapshots_order_by_negative_ply() {
+        let cfg = DoeConfig {
+            order: Order::Bfs,
+            ..DoeConfig::default()
+        };
+        let mut dag = ReachDag::new();
+        let mut heap = DoeHeap::new();
+        heap.push(dag.insert_root(1, &cfg));
+        dag.add_edge(9, 1, 0.1, &mut heap, &cfg);
+        dag.add_edge(8, 1, 0.9, &mut heap, &cfg);
+        assert_eq!(heap.pop().unwrap().key, 1);
+        assert_eq!(heap.pop().unwrap().key, 8);
+        assert_eq!(heap.pop().unwrap().key, 9);
+    }
+}
