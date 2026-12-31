@@ -27,6 +27,7 @@ pub mod plan_json;
 pub mod polyglot;
 pub mod san;
 pub mod sha256;
+pub mod shard_pv;
 pub mod sidecar;
 pub mod wdl;
 pub mod weighting;
