@@ -15,6 +15,7 @@
 
 pub mod book;
 pub mod build;
+pub mod coverage;
 pub mod eval;
 pub mod fen;
 pub mod movegen;
