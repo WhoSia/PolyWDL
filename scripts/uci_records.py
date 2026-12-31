@@ -18,8 +18,8 @@ def needed_lines(board, row):
     return min(row["multipv"], board.legal_moves.count())
 
 
-def evaluate(engine, board, row, limit):
-    """Deepest iteration in which every requested line has an exact score."""
+def deepest_lines(engine, board, row, limit):
+    """`(depth, infos)` of the deepest iteration with every line exact."""
     need = needed_lines(board, row)
     depths = {}
     # A fresh `game` object per position sends ucinewgame: no carried-over hash.
@@ -34,7 +34,11 @@ def evaluate(engine, board, row, limit):
     depth = max(complete)
     if depth < row["min_depth"]:
         raise ValueError(f"reached depth {depth}, need {row['min_depth']}")
-    return to_record(board, row["fen"], depth, [depths[depth][i] for i in range(1, need + 1)])
+    return depth, [depths[depth][i] for i in range(1, need + 1)]
+
+
+def evaluate(engine, board, row, limit):
+    return to_record(board, row["fen"], *deepest_lines(engine, board, row, limit))
 
 
 def to_record(board, fen, depth, infos):
