@@ -43,6 +43,9 @@ the v0.2 plan.
 | `src/polyglot.rs` | 16-byte entry codec (`>QHHI`) and Polyglot move codec (castling, promotion) |
 | `src/book.rs` | strict writer (`validate_entries` + `write_book`), `read_book_bytes`, `BinaryBook` lookup |
 | `src/eval.rs` | minimal JSON parser for the Lichess eval schema, block selection, `build-sample` |
+| `src/movegen.rs` | v0.2: legal move generation, position transitions, Polyglot move legality |
+| `src/build.rs` | v0.2: `build-book` pass 1 (accumulate), pass 2 (BFS prune), manifest |
+| `src/sha256.rs` | v0.2: minimal SHA-256 for the manifest |
 | `src/main.rs` | CLI arg parsing and reporting |
 
 Data flow of the v0.2 production build (target shape):
@@ -272,7 +275,11 @@ Input is the Lichess open-database eval schema, one position per line:
 
 ## 8. Roadmap
 
-### v0.2 — production build
+### v0.2 — production build (implemented)
+
+Implemented in `src/build.rs` (`build-book`) and `src/movegen.rs`; see
+[`BUILD_LICHESS_V0_2.md`](BUILD_LICHESS_V0_2.md) for the build guide, the
+manifest schema and the fixture verification results.
 
 1. **Lichess eval database**: `lichess_db_eval.jsonl.zst` (CC0, 22.55 GB,
    418,731,891 positions, fields `fen`, `evals[].pvs[].line/cp/mate`,
