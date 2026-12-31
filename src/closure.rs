@@ -277,3 +277,58 @@ mod tests {
     }
 
     #[test]
+    fn orphan_keys_and_illegal_moves_are_dropped() {
+        let start = Position::start().zobrist();
+        let orphan = key_after("a2a3 h7h5");
+        let entries = vec![
+            Entry::new(start, encode_move(12, 28, 0), 100), // e2e4
+            Entry::new(start, encode_move(12, 36, 0), 50),  // e2e5 illegal
+            Entry::new(orphan, encode_move(0, 8, 0), 100),
+        ];
+        let (out, stats) = close_book(&entries, None);
+        assert_eq!(stats.output_entries, 1);
+        assert_eq!(stats.dropped_illegal_entries, 1);
+        assert_eq!(stats.dropped_unreachable_positions, 1);
+        assert_eq!(stats.dropped_unreachable_entries, 1);
+        assert_eq!(out[0].key, start);
+        assert!(validate_entries(&out).is_ok());
+    }
+
+    #[test]
+    fn duplicate_moves_merge_and_overflow_is_rescaled() {
+        let start = Position::start().zobrist();
+        let mv_e4 = encode_move(12, 28, 0);
+        let mv_d4 = encode_move(11, 27, 0);
+        let entries = vec![
+            Entry::new(start, mv_e4, 32767),
+            Entry::new(start, mv_e4, 32767),
+            Entry::new(start, mv_d4, 40000),
+        ];
+        let (out, stats) = close_book(&entries, None);
+        assert_eq!(stats.merged_duplicate_entries, 1);
+        assert_eq!(stats.rescaled_positions, 1);
+        assert_eq!(out.len(), 2);
+        let sum: u32 = out.iter().map(|e| e.weight as u32).sum();
+        assert_eq!(sum, QUANT_SUM);
+        assert_eq!(out[0].mv, mv_e4);
+        assert!(out.iter().all(|e| e.weight >= 1));
+        assert!(validate_entries(&out).is_ok());
+    }
+
+    #[test]
+    fn max_ply_stops_expansion_and_drops_the_boundary() {
+        let book = fixture_book();
+        let full = depth_map(&book, None);
+        let (closed, stats) = close_book(&book, Some(2));
+        assert!(!closed.is_empty() && closed.len() < book.len());
+        assert!(closed.iter().all(|e| full.depths[&e.key] < 2));
+        assert!(stats.dropped_beyond_max_ply_positions > 0);
+        assert_eq!(
+            stats.output_positions
+                + stats.dropped_unreachable_positions
+                + stats.dropped_beyond_max_ply_positions
+                + stats.dropped_illegal_positions,
+            stats.input_positions
+        );
+    }
+}
