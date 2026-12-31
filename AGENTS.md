@@ -9,6 +9,9 @@ or secrets.
 - Design, math, format contract, v0.1: `docs/DESIGN_V0_1.md`
 - v0.2 `build-book` guide, manifest schema, verification: `docs/BUILD_LICHESS_V0_2.md`
 - Overview and confirmed build defaults: `README.md`
+- v0.3 seeds, Stockfish plan, sidecar: `docs/SEED_AND_PLAN_V0_3.md`
+  (`src/san.rs`, `openings.rs`, `plan.rs`, `plan_json.rs`, `sidecar.rs`,
+  `cli_openings.rs`; history in `CHANGELOG.md`)
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
