@@ -472,3 +472,35 @@ def print_summary(name, res):
               f"mean moves {s['mean_moves_when_present']}")
 
 
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Benchmark a Polyglot book against GMopenings.bin.")
+    ap.add_argument("book")
+    ap.add_argument("--baseline", help="baseline book (e.g. GMopenings.bin)")
+    ap.add_argument("--json", metavar="OUT.json", help="write the full report as JSON")
+    ap.add_argument("--md", metavar="OUT.md", help="write the comparison table as Markdown")
+    args = ap.parse_args(argv)
+
+    book = benchmark(args.book)
+    print_summary("ours", book)
+    result = {"ours": book}
+    if args.baseline:
+        base = benchmark(args.baseline)
+        print_summary("baseline", base)
+        verdict = compare(book, base)
+        result["baseline"] = base
+        result["comparison"] = verdict
+        table = markdown(book, base, verdict)
+        print()
+        print(table)
+        if args.md:
+            with open(args.md, "w", encoding="utf-8") as f:
+                f.write(table)
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2)
+            f.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
