@@ -92,3 +92,97 @@ fn diamond_reach_merges_both_paths_and_evaluates_the_key_once() {
         .filter(|s| s.status == StepStatus::Evaluated)
         .map(|s| s.key)
         .collect();
+    assert_eq!(evaluated.len(), report.summary.evaluated);
+    assert_eq!(report.summary.transposition_edges, 1);
+    assert_eq!(
+        report.summary.reused_evaluated + report.summary.frontier_merges,
+        1
+    );
+    assert!((report.summary.reach_by_ply[1] - 1.0).abs() < 1e-12);
+    assert!(!report.summary.budget_exhausted);
+}
+
+#[test]
+fn priority_pops_the_root_then_the_highest_reach_child() {
+    let map = load(DIAMOND.as_bytes(), 5).unwrap();
+    let cfg = DoeConfig::default();
+    let report = polywdl::doe::expand::run_plan(&map, &cfg).unwrap();
+    assert_eq!(report.steps[0].key, START_POSITION_KEY);
+    assert_eq!(report.steps[0].ply, 0);
+    assert!(report.steps[0].status == StepStatus::Evaluated);
+    assert_eq!(report.steps[1].key, key_after("e2e4"));
+    for step in report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Evaluated)
+    {
+        assert_eq!(step.priority, cfg.priority(step.r_dag, step.ply));
+    }
+}
+
+#[test]
+fn eval_budget_stops_the_run_and_lists_pending_tasks_in_priority_order() {
+    let map = load(DIAMOND.as_bytes(), 5).unwrap();
+    let cfg = DoeConfig {
+        max_evals: Some(2),
+        max_tasks: 3,
+        ..DoeConfig::default()
+    };
+    let report = polywdl::doe::expand::run_plan(&map, &cfg).unwrap();
+    assert_eq!(report.summary.evaluated, 2);
+    assert!(report.summary.budget_exhausted);
+    let pending: Vec<&PlanStep> = report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Pending)
+        .collect();
+    assert_eq!(pending.len(), 3);
+    assert!(pending.windows(2).all(|w| w[0].priority >= w[1].priority));
+    assert!(report
+        .steps
+        .iter()
+        .enumerate()
+        .all(|(i, s)| s.rank == i + 1));
+}
+
+#[test]
+fn bfs_order_is_layerwise_and_every_run_is_deterministic() {
+    let map = load(DIAMOND.as_bytes(), 5).unwrap();
+    let cfg = DoeConfig {
+        order: Order::Bfs,
+        ..DoeConfig::default()
+    };
+    let a = polywdl::doe::expand::run_plan(&map, &cfg).unwrap();
+    let b = polywdl::doe::expand::run_plan(&map, &cfg).unwrap();
+    assert_eq!(a, b);
+    let plies: Vec<u32> = a
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Evaluated)
+        .map(|s| s.ply)
+        .collect();
+    assert!(plies.windows(2).all(|w| w[0] <= w[1]), "{plies:?}");
+    let doe = polywdl::doe::expand::run_plan(&map, &DoeConfig::default()).unwrap();
+    assert_eq!(doe.summary.evaluated, a.summary.evaluated);
+}
+
+#[test]
+fn gamma_discounts_deeper_priorities_by_gamma_to_the_ply() {
+    let map = load(DIAMOND.as_bytes(), 5).unwrap();
+    let cfg = DoeConfig {
+        gamma: 0.25,
+        ..DoeConfig::default()
+    };
+    let report = polywdl::doe::expand::run_plan(&map, &cfg).unwrap();
+    for step in report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Evaluated)
+    {
+        let base = step.r_dag * cfg.b_hat / cfg.cost();
+        assert!((step.priority - base * 0.25f64.powi(step.ply as i32)).abs() <= base * 1e-12);
+    }
+    let deep = report.steps.iter().find(|s| s.ply > 0).unwrap();
+    let root = &report.steps[0];
+    assert!(deep.priority < root.priority);
+}
