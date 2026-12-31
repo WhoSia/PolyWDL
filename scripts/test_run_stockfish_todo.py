@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import chess
 import chess.engine
@@ -84,7 +85,8 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(len(self.records()), 2)
         self.assertEqual(self.records_bytes().split(b"\n")[0], first)
         before = self.records_bytes()
-        self.assertEqual(self.run_rows(rows, "crash"), 0)  # nothing left: no engine
+        with mock.patch.object(chess.engine.SimpleEngine, "popen_uci", side_effect=AssertionError):
+            self.assertEqual(self.run_rows(rows), 0)  # nothing left: no engine
         self.assertEqual(self.records_bytes(), before)
 
     def records_bytes(self):
@@ -93,8 +95,8 @@ class RunnerTest(unittest.TestCase):
 
     def test_resume_refuses_weaker_old_results(self):
         self.run_rows([row()])
-        with self.assertRaises(SystemExit):
-            self.run_rows([row(min_depth=30)])
+        with self.assertRaisesRegex(SystemExit, "weaker"):
+            runner.finished_keys(self.out, [row(min_depth=30)])
 
     def test_engine_crash_is_an_error(self):
         with self.assertRaises(chess.engine.EngineTerminatedError):

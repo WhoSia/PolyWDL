@@ -2,7 +2,8 @@
 """Evaluate stockfish_todo.jsonl and write Lichess-schema eval JSONL.
 
 One record per position, appended and flushed, so an interrupted run resumes
-where it stopped. `cp` and `mate` are written from White's point of view.
+where it stopped, and only with the engine and options recorded in
+`<out>.engine.json`. `cp` and `mate` are written from White's point of view.
 
 Requires: pip install chess, and a UCI engine.
 """
@@ -11,11 +12,13 @@ import argparse
 import json
 import os
 import sys
+import time
 
 import chess
 import chess.engine
 import chess.polyglot
 
+import engine_meta
 from uci_records import board_for, evaluate, needed_lines
 
 
@@ -68,13 +71,20 @@ def main(argv=None):
     args = parse_args(argv)
     with open(args.todo, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
+    wanted = engine_meta.identity(args.engine, args.threads, args.hash, args.depth, rows)
+    meta = engine_meta.check(args.out, wanted)  # before the output is touched
     done = finished_keys(args.out, rows)
     pending = [r for r in rows if int(r["key"], 16) not in done]
     batch = pending[: args.limit] if args.limit else pending
     written = failed = 0
+    began = None
     if batch:
         engine = chess.engine.SimpleEngine.popen_uci(args.engine, timeout=args.timeout)
         try:
+            name = engine.id.get("name", "unknown")
+            meta = engine_meta.start(meta, wanted, name)
+            engine_meta.save(args.out, meta)
+            began = time.monotonic()
             options = {"Threads": args.threads, "Hash": args.hash}
             engine.configure({k: v for k, v in options.items() if k in engine.options})
             with open(args.out, "a", encoding="utf-8", newline="\n") as out:
@@ -91,9 +101,13 @@ def main(argv=None):
                     out.write(json.dumps(record, separators=(",", ":")) + "\n")
                     out.flush()
                     written += 1
-            name = engine.id.get("name", "unknown")
         finally:
             engine.close()
+            if meta is not None and began is not None:
+                meta["runs"][-1].update(
+                    seconds=round(time.monotonic() - began, 3), written=written, failed=failed
+                )
+                engine_meta.save(args.out, meta)
         print(f"engine: {name}")
     print(
         f"todo={len(rows)} already_done={len(rows) - len(pending)} written={written} "
