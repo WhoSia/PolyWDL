@@ -45,6 +45,8 @@ pub struct WeightConfig {
     pub cutoff_delta_cp: i32,
     pub beta: f64,
     pub quant_sum: u32,
+    /// Keep at most this many moves after the cutoff (`None` = no cap).
+    pub top_k: Option<usize>,
 }
 
 impl Default for WeightConfig {
@@ -56,6 +58,7 @@ impl Default for WeightConfig {
             cutoff_delta_cp: DEFAULT_CUTOFF_DELTA_CP,
             beta: DEFAULT_BETA,
             quant_sum: QUANT_SUM,
+            top_k: None,
         }
     }
 }
@@ -90,6 +93,9 @@ impl WeightConfig {
                 "quant_sum must be in 1..={MAX_POSITION_WEIGHT_SUM} (got {})",
                 self.quant_sum
             ));
+        }
+        if self.top_k == Some(0) {
+            return Err("top_k must be >= 1 (got 0)".to_string());
         }
         Ok(())
     }
@@ -131,6 +137,7 @@ pub enum DropReason {
     DeltaU,
     DeltaCp,
     Both,
+    Cap,
 }
 
 /// A move removed by the blunder cutoff.
@@ -207,6 +214,26 @@ pub fn assign_weights(
             });
         } else {
             kept.push(i);
+        }
+    }
+
+    // Optional top-k cap: rank by u descending, ties on the lower move code.
+    if let Some(k) = cfg.top_k {
+        if kept.len() > k {
+            kept.sort_by(|&a, &b| {
+                us[b]
+                    .total_cmp(&us[a])
+                    .then(candidates[a].mv.cmp(&candidates[b].mv))
+            });
+            for &i in &kept[k..] {
+                dropped.push(DroppedMove {
+                    mv: candidates[i].mv,
+                    cp: candidates[i].cp,
+                    u: us[i],
+                    reason: DropReason::Cap,
+                });
+            }
+            kept.truncate(k);
         }
     }
 
@@ -471,7 +498,57 @@ mod tests {
     }
 
     #[test]
+    fn top_k_caps_the_kept_moves_after_the_cutoff() {
+        let cfg = WeightConfig {
+            top_k: Some(2),
+            ..WeightConfig::default()
+        };
+        let out = assign_weights(78, &[c(1, 19), c(2, 15), c(3, 14), c(4, 12)], &cfg);
+        assert_eq!(out.moves.len(), 2);
+        assert_eq!(out.moves[0].mv, 1);
+        assert_eq!(out.moves[1].mv, 2);
+        let capped = out
+            .dropped
+            .iter()
+            .filter(|d| d.reason == DropReason::Cap)
+            .count();
+        assert_eq!(capped, 2);
+        let sum: u32 = out.moves.iter().map(|m| m.weight as u32).sum();
+        assert_eq!(sum, 65_000);
+        // A cap wider than the kept set changes nothing.
+        let loose = assign_weights(
+            78,
+            &[c(1, 19), c(2, 15)],
+            &WeightConfig {
+                top_k: Some(5),
+                ..WeightConfig::default()
+            },
+        );
+        assert_eq!(
+            loose,
+            assign_weights(78, &[c(1, 19), c(2, 15)], &WeightConfig::default())
+        );
+        // The best move is always kept, even with top_k = 1.
+        let one = assign_weights(
+            78,
+            &[c(9, 0), c(4, 10), c(7, 5)],
+            &WeightConfig {
+                top_k: Some(1),
+                ..WeightConfig::default()
+            },
+        );
+        assert_eq!(one.moves.len(), 1);
+        assert_eq!((one.moves[0].mv, one.moves[0].weight), (4, 65_000));
+    }
+
+    #[test]
     fn invalid_configs_are_rejected() {
+        assert!(WeightConfig {
+            top_k: Some(0),
+            ..WeightConfig::default()
+        }
+        .validate()
+        .is_err());
         assert!(WeightConfig {
             tau: 0.0,
             ..WeightConfig::default()
