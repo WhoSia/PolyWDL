@@ -38,3 +38,46 @@ impl RootAudit {
         self.shards.iter().map(|s| s.keys.len()).sum()
     }
 }
+
+fn audit_root(index: usize, root: &Path, max_ply: i64) -> Result<RootAudit, String> {
+    let grid = Grid::open(root)?;
+    let receipts: BTreeSet<String> = files(&root.join("grid/verified"), ".json")?
+        .iter()
+        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .collect();
+    let (mut missing, mut shards) = (Vec::new(), Vec::new());
+    let (mut lo, mut hi, mut boundary) = (i64::MAX, 0i64, 0usize);
+    for id in grid.tasks.keys() {
+        if !receipts.contains(id) {
+            missing.push(id.clone());
+        }
+        let mut keys = Vec::new();
+        for (key, task) in grid.tasks_of(id)? {
+            keys.push(u64::from_str_radix(&key, 16).map_err(|_| "bad task key".to_string())?);
+            let ply = int(&task, "ply").unwrap_or(0);
+            if ply > 0 {
+                lo = lo.min(ply);
+                hi = hi.max(ply);
+                boundary += usize::from(ply >= max_ply);
+            }
+        }
+        shards.push(ShardAudit {
+            id: id.clone(),
+            keys,
+        });
+    }
+    Ok(RootAudit {
+        index,
+        receipts: receipts
+            .iter()
+            .filter(|id| grid.tasks.contains_key(*id))
+            .count(),
+        engine: grid.engine,
+        declared: grid.tasks.len(),
+        missing,
+        shards,
+        ply_min: if lo == i64::MAX { 0 } else { lo },
+        ply_max: hi,
+        boundary,
+    })
+}
