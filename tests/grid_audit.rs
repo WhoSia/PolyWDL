@@ -195,3 +195,24 @@ fn grid_audit_flags_duplicate_keys_across_roots() {
     }
 }
 
+#[test]
+fn grid_audit_reports_a_quarantined_shard_even_with_no_record_left() {
+    let (_guard, dir) = temp_grid("quarantine");
+    let shallow = record(P, "", "e2e4", 14, 1000).replace("\"depth\":14", "\"depth\":2");
+    write_grid(
+        &dir,
+        &[("s0001", task_line(&shallow, Some(2)), vec![shallow])],
+    );
+    let out = run(&["grid-audit", "--shards", dir.to_str().unwrap()]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success());
+    for needle in [
+        "root 0: shards=1 receipts=1 missing=0 quarantined=1 tasks=1 ply=2..2 boundary=0",
+        "total: tasks=1 records=0 positions=0 duplicates=0 cross_root=0 unverified_submissions=0",
+        "problem: root 0: quarantined s0001: s0001.tester.jsonl line 1: depth or line count below the shard parameters",
+        "audit: problems=1 warnings=0",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in\n{stdout}");
+    }
+}
+
