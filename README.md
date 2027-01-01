@@ -335,6 +335,18 @@ the same records and compares the `.bin` SHA-256 (`reproducible`), and reports
 per-root yield with a zero-yield warning per shard. See
 [docs/GRID_AUDIT_V0_9_5.md](docs/GRID_AUDIT_V0_9_5.md).
 
+## v0.9.6: book-diff and book-report
+
+```sh
+polywdl book-diff old.bin new.bin --json diff.json
+polywdl book-report book.bin --eval evals.jsonl --json report.json
+```
+
+`book-diff` matches positions by Zobrist key and moves by move code. The
+total-variation distance per common position is half the sum of absolute
+differences of the normalized move weights. `book-report` rebuilds the
+evaluations with tau halved and doubled; it does not change the default build.
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
