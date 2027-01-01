@@ -178,6 +178,10 @@ src/main.rs           polywdl CLI
 src/doe/              v0.9 DOE planner (config, heap, dag, evalmap, expand, report, tier)
 src/cli_doe.rs        polywdl plan-doe / tiers CLI
 profiles/tier_profiles.json  published Tier S/M/L presets (polywdl.tiers.v1)
+profiles/worker_profiles.json  selectable worker routes server/laptop/both (polywdl.workers.v1)
+profiles/deep_profiles.json  deep-40/deep-50 recipes past max_ply 30 (polywdl.deep_profiles.v1)
+scripts/run_laptop_worker.ps1  dry-run-first laptop lease helper (profiles/worker_profiles.json)
+scripts/frontier_todo.py  plan-doe --tasks rows -> stockfish_todo rows
 tests/doe_diamond.rs  DOE diamond transposition integration tests
 tests/cli_plan_doe.rs CLI tests for plan-doe and tiers
 docs/V0_9_DOE_AND_TIERS.md      v0.9 guide (formula, CLI, presets)
@@ -358,6 +362,24 @@ polywdl book-inspect book.bin --fen 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR
 Lists the entries stored under the position's key. Each row gives the weight,
 its share of the total weight, and whether the move is legal there. A book
 stores no WDL, so none is printed.
+
+## v0.9.9: worker profiles and deep expansion
+
+```powershell
+# laptop lease: dry run first, -Run starts (profiles/worker_profiles.json)
+.\scripts\run_laptop_worker.ps1 -Profile laptop -Todo frontier40.todo.jsonl
+# deeper book past the opening boundary (profiles/deep_profiles.json)
+.\target\release\polywdl.exe build-book evals.jsonl -o book40.bin --profile tier-s --max-ply 40
+```
+
+`profiles/worker_profiles.json` defines the selectable worker routes `server`,
+`laptop` and `both` (thread cap, hash, lease size, `Documents/PolyWDL_DATA`,
+resume-safe) read by `scripts/run_laptop_worker.ps1`; see
+[docs/WORKER_PROFILES_V0_9_9.md](docs/WORKER_PROFILES_V0_9_9.md).
+`profiles/deep_profiles.json` publishes `deep-40` and `deep-50` (the `tier-s`
+rule with only `max_ply` moved, plus the cost envelope); see
+[docs/DEEP_EXPANSION_V0_9_9.md](docs/DEEP_EXPANSION_V0_9_9.md). The default
+`max_ply = 30` and the Tier S/M/L presets are unchanged.
 
 ## License
 
