@@ -151,3 +151,47 @@ fn parse_line(text: &str) -> Option<(u64, FreqRecord)> {
     }
     Some((key, FreqRecord { total, moves }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zobrist::START_POSITION_KEY;
+
+    const ROOT: &str = r#"{"key":"463b96181691fc9c","total":1000,"moves":{"e2e4":548,"d2d4":452}}"#;
+
+    #[test]
+    fn loads_key_records_moves_and_shares() {
+        let input = format!(
+            "{ROOT}\n\nnot json\n{ROOT}\n{{\"key\":\"0x463b96181691fc9c\",\"total\":5}}\n\
+             {{\"key\":\"nothex\",\"total\":9}}\n{{\"key\":\"1\",\"total\":0}}\n"
+        );
+        let t = FreqTable::load(input.as_bytes()).unwrap();
+        assert_eq!(t.lines, 6);
+        assert_eq!(t.records.len(), 1);
+        assert_eq!(t.duplicates, 2);
+        assert_eq!(t.skipped, 3);
+        assert_eq!(t.max_total, 1000);
+        assert_eq!(t.total(START_POSITION_KEY), 1000);
+        assert_eq!(t.total(1), 0);
+        let e4 = parse_uci("e2e4").unwrap();
+        let nf3 = parse_uci("g1f3").unwrap();
+        assert_eq!(t.move_share(START_POSITION_KEY, e4), Some(0.548));
+        assert_eq!(t.move_share(START_POSITION_KEY, nf3), Some(0.0));
+        assert_eq!(t.move_share(1, e4), None);
+        assert!((t.popularity(START_POSITION_KEY) - 1.0).abs() < 1e-12);
+        assert_eq!(t.popularity(1), 0.0);
+    }
+
+    #[test]
+    fn fen_records_and_move_sum_totals_are_accepted() {
+        let line = r#"{"fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1","moves":{"e7e5":30,"e7e6":20}}"#;
+        let t = FreqTable::load(line.as_bytes()).unwrap();
+        let key =
+            hash_fen_str("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").unwrap();
+        assert_eq!(t.total(key), 50);
+        assert_eq!(t.max_total, 50);
+        assert_eq!(t.move_share(key, parse_uci("e7e5").unwrap()), Some(0.6));
+        let fenless = r#"{"moves":{"e2e4":3}}"#;
+        assert_eq!(FreqTable::load(fenless.as_bytes()).unwrap().skipped, 1);
+    }
+}
