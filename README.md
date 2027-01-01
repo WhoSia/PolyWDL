@@ -321,6 +321,20 @@ never expands them, so their evaluation cannot add an entry), and
 task entered the book and 110 previously unreachable records became reachable;
 see [docs/WAVE2_18SHARDS_V0_9_4.md](docs/WAVE2_18SHARDS_V0_9_4.md).
 
+## v0.9.5: auditing the grid roots before and after the merge
+
+```sh
+polywdl grid-audit --shards grid --shards wave2_grid --book book.bin
+```
+
+Per grid root it reports manifest shards, verification receipts, missing and
+quarantined shards, task count and the `ply` range; a missing or quarantined
+shard, duplicate task keys across roots, tasks at `ply >= max_ply` and
+unverified submissions are problems (exit status 2). With `--book` it rebuilds
+the same records and compares the `.bin` SHA-256 (`reproducible`), and reports
+per-root yield with a zero-yield warning per shard. See
+[docs/GRID_AUDIT_V0_9_5.md](docs/GRID_AUDIT_V0_9_5.md).
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
