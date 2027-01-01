@@ -169,3 +169,29 @@ fn grid_audit_flags_a_missing_shard_and_a_ply_at_the_boundary() {
     }
 }
 
+#[test]
+fn grid_audit_flags_duplicate_keys_across_roots() {
+    let (_guard, one) = temp_grid("dup-a");
+    let (_guard2, two) = temp_grid("dup-b");
+    let shared = record(P, "", "e2e4", 14, 1000);
+    let tasks = task_line(&shared, Some(2));
+    write_grid(&one, &[("s0001", tasks.clone(), vec![shared.clone()])]);
+    write_grid(&two, &[("s0001", tasks, vec![shared])]);
+    let out = run(&[
+        "grid-audit",
+        "--shards",
+        one.to_str().unwrap(),
+        "--shards",
+        two.to_str().unwrap(),
+    ]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success());
+    for needle in [
+        "total: tasks=2 records=2 positions=1 duplicates=1 cross_root=1 unverified_submissions=0",
+        "problem: duplicate task keys: 1 (in several roots: 1)",
+        "audit: problems=1 warnings=0",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in\n{stdout}");
+    }
+}
+
