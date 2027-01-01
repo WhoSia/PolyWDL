@@ -84,6 +84,7 @@ pub fn summary_json(report: &PlanReport, map: &EvalMap) -> String {
          \x20 \"version\": \"{version}\",\n\
          \x20 \"params\": {{\n\
          \x20   \"order\": \"{order}\",\n\
+         \x20   \"mode\": \"{mode}\",\n\
          \x20   \"wdl_model\": \"{model}\",\n\
          \x20   \"tau\": {tau},\n\
          \x20   \"cutoff_delta_u\": {cutu},\n\
@@ -95,6 +96,8 @@ pub fn summary_json(report: &PlanReport, map: &EvalMap) -> String {
          \x20   \"depth\": {depth},\n\
          \x20   \"b_hat\": {bhat},\n\
          \x20   \"gamma\": {gamma},\n\
+         \x20   \"freq_alpha\": {alpha},\n\
+         \x20   \"novelty_lambda\": {lambda},\n\
          \x20   \"cost\": {cost},\n\
          \x20   \"max_evals\": {max_evals},\n\
          \x20   \"max_tasks\": {maxtasks}\n\
@@ -119,12 +122,16 @@ pub fn summary_json(report: &PlanReport, map: &EvalMap) -> String {
          \x20   \"dedup_rate\": {dedup},\n\
          \x20   \"expected_book_ply\": {exp_ply},\n\
          \x20   \"budget_exhausted\": {budget},\n\
+         \x20   \"freq_records\": {freq_records},\n\
+         \x20   \"freq_nodes\": {freq_nodes},\n\
+         \x20   \"branch_nodes\": {branch_nodes},\n\
          \x20   \"reach_by_ply\": {reach}\n\
          \x20 }}\n\
          }}\n",
         schema = DOE_SCHEMA,
         version = env!("CARGO_PKG_VERSION"),
         order = c.order.name(),
+        mode = c.mode.name(),
         model = w.model.name(),
         tau = plain(w.tau),
         cutu = plain(w.cutoff_delta_u),
@@ -135,6 +142,8 @@ pub fn summary_json(report: &PlanReport, map: &EvalMap) -> String {
         depth = c.depth,
         bhat = plain(c.b_hat),
         gamma = plain(c.gamma),
+        lambda = plain(c.novelty_lambda),
+        alpha = plain(c.freq_alpha),
         cost = plain(c.cost()),
         maxtasks = c.max_tasks,
         lines = map.lines,
@@ -158,6 +167,9 @@ pub fn summary_json(report: &PlanReport, map: &EvalMap) -> String {
         dedup = plain(s.dedup_rate()),
         exp_ply = plain(s.expected_book_ply),
         budget = s.budget_exhausted,
+        branch_nodes = s.branch_nodes,
+        freq_nodes = s.freq_nodes,
+        freq_records = s.freq_records,
         reach = arr(&s.reach_by_ply),
     )
 }
