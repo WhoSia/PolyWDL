@@ -230,3 +230,75 @@ positions, or store the full position instead of a 64-bit hash.
 - **C. Two-layer runtime — recommended.** PolyWDL `.bin` for the opening; Syzygy
   (engine probe or Lichess API) for the endgame.
 
+## 5. Recommended design for PolyWDL
+
+1. **Opening layer (unchanged).** PolyWDL `.bin` stays an opening/middlegame book. Stop
+   the book before the endgame: cap the consumer's book depth (e.g. cutechess
+   `--bookdepth`, or simply do not feed endgame positions into `build-book`), so that the
+   engine's own Syzygy-aware search decides with `rule50` and repetition in hand.
+2. **Endgame layer in the engine.** Stockfish: `SyzygyPath` pointing at the tables,
+   `Syzygy50MoveRule=true`, `SyzygyProbeLimit=7`, `SyzygyProbeDepth` tuned. Disk tiers:
+   3-5 pieces (939 MiB) always; 6 pieces (149 GiB) optional; 7 pieces only as a local
+   17 TB install or through the Lichess API for boundary/analysis queries.
+3. **Why WDL-only weights are dangerous.** A `.bin` weight derived only from a
+   win/draw/loss label lets a weighted-random reader pick any "winning" move, including
+   one that makes no progress or repeats (cutechess blocks an immediate repetition,
+   PolyGlot does not); in endings whose conversion to the next zeroing move takes 40-100
+   plies (KBNvK is 54) that turns a win into a cursed win. DTZ-optimal weights repair the
+   "which move" half, but not the clock: the same key serves halfmove 0 and halfmove 60,
+   and DTZ-optimal lines may themselves waste a ply (DTZ50'' rounding). A `.bin` entry
+   cannot be rule50-safe.
+4. **If a research layer is still wanted (not proposed as code here):** build only the
+   3-piece set; emit only DTZ-optimal moves (winner minimises, loser maximises plies to
+   zeroing; drawn positions keep the draw); exclude cursed-win and blessed-loss
+   positions; weight 65,000 for a unique optimum, split evenly among co-optimal moves;
+   record the per-entry category and DTZ in the existing `.polywdl.json` sidecar for
+   audit. Do not use `learn` for DTZ — it is the book-learning counter field.
+
+## 6. Verification performed (2027-01-01)
+
+- **Hash parity:** `polywdl hash --fen` and python-chess `chess.polyglot.zobrist_hash`
+  agree on 11 FENs, including the start position `0x463b96181691fc9c`, after 1.e4
+  `0x823c9b50fd114196`, a castling position, an en-passant position, the KPvK position
+  `0xd2f6cf4e10fe026c` and a 6-piece cursed-win position `0xdee34a6ae9eb1f8d`.
+- **A real endgame `.bin`:** 20 entries (320 bytes) for the DTZ-optimal KPvK line
+  `1.Kf6 Kd8 2.e5 Ke8 3.Ke6 Kd8 4.Kf7 Kc7 5.e6 Kb6 6.e7 Kc5 7.e8=Q …`, written as
+  `>QHHI` records with weight 65,000 and `learn = 0`. python-chess
+  `chess.polyglot.open_reader` finds every key, decodes every move and confirms the
+  weight/learn values; PolyWDL `stats` accepts the file (keys ascending, no zero weight,
+  per-position weight sum 65,000, one promotion entry). First record bytes:
+  `1929004ce12259140291fde800000000`.
+- **Lichess tablebase API spot checks:** `8/8/8/8/4k3/8/4P3/4K3 w - - 0 1` is a draw
+  (dtz 0), a KPvK position is not automatically a win. Cursed wins from the
+  syzygy-tables.info longest-endgame list: KBNvKNN `7n/8/6N1/1k6/8/3K4/4B3/n7 w - - 0 1`
+  cursed-win dtz 120; KRNvKBN `NbR5/8/n7/8/8/8/8/2K2k2 w - - 0 1` cursed-win dtz 378;
+  KRBvKNN `8/8/8/8/2n2k2/2n5/5BR1/1K6 w - - 0 1` cursed-win dtz 445; blessed losses:
+  KBBvKNN dtz −175, KRNvKBB dtz −279.
+- **Rule50 flip on one key:** KBNvK `8/2K5/4B3/3N4/8/8/4k3/8 b - - 0 1` → loss, dtz −54;
+  the same FEN at halfmove 60 → blessed-loss; both hash to `0x71becd0552e63893`.
+- **Collision check:** 1,945,584 distinct 3-piece keys, zero duplicates, zero
+  intersection with the 277,015 unique keys of the closed GMopenings book. Sizes: exact 3-piece
+  enumeration, sampled mean legal moves, NULP totals (section 4).
+
+## References
+
+- Syzygy metrics (WDL50, DTZ50'', rounding): https://syzygy-tables.info/metrics
+- Syzygy endgames (longest positions per ending): https://syzygy-tables.info/endgames
+- Lichess, "7-piece Syzygy tablebases are complete" (sizes, 423,836,835,667,331
+  positions, 0.35 bits/position, longest lines):
+  https://lichess.org/@/Lichess/blog/7-piece-syzygy-tablebases-are-complete/W3WeMyQA
+- Syzygy generator README (file types, sizes, RAM needs): https://github.com/syzygy1/tb
+- Chess Programming Wiki, Syzygy Bases: https://www.chessprogramming.org/Syzygy_Bases
+- Chess Programming Wiki, Retrograde Analysis:
+  https://www.chessprogramming.org/Retrograde_Analysis
+- Polyglot book format: https://hgm.nubati.net/book_format.html
+- PolyGlot adapter (Book, BookDepth, BookRandom): https://github.com/ulthiel/polyglot
+- Stockfish: `src/engine.cpp`, `src/syzygy/tbprobe.h`, `src/syzygy/tbprobe.cpp`; book
+  removal commit https://github.com/official-stockfish/Stockfish/commit/f4dcec0b942703cf0e9bad1da7e64dfa252e915d
+- cutechess: `projects/lib/src/chessgame.cpp`, `openingbook.cpp`, `projects/cli/src/main.cpp`
+  https://github.com/cutechess/cutechess
+- python-chess Syzygy documentation:
+  https://python-chess.readthedocs.io/en/latest/syzygy.html
+- Lichess tablebase API schema (category, dtz, precise_dtz):
+  https://github.com/lichess-org/api/blob/master/doc/specs/schemas/TablebaseJson.yaml
+- NULP — number of unique legal positions: https://kirill-kryukov.com/chess/nulp/
