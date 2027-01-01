@@ -77,3 +77,60 @@ python3 scripts/make_freq_table.py --explorer explorer_cache.jsonl -o lichess.fr
 - A **PolyWDL WDL book is not a frequency source**: its weights are
   evaluation probabilities, not game counts.
 
+## CLI
+
+```sh
+# default v0.9 planner (unchanged)
+polywdl plan-doe evals.jsonl --profile tier-s --max-evals 500 --tasks tasks.jsonl
+
+# frequency + novelty frontier: GMopenings-derived table, 60/40 blend
+polywdl plan-doe evals.jsonl --profile tier-s --max-evals 500 \
+    --mode freq-novelty --freq gm.freq.jsonl --alpha 0.5 --lambda 1.0 \
+    --tasks tasks.jsonl --summary plan.json
+```
+
+```powershell
+# PowerShell wave loop (same pipeline, one flag added)
+.\target\release\polywdl.exe plan-doe $Master --profile tier-s --max-ply 50 `
+    --max-evals 100000 --max-tasks 3000 --mode freq-novelty --freq "$Base\gm.freq.jsonl" `
+    --tasks "$Base\tasks_w.jsonl" --summary "$Base\plan_w.json"
+```
+
+Stdout gains `mode=...`, `alpha=...`, `lambda=...` on the `plan-doe:` line and
+a `freq: lines= records= duplicates= skipped= max_total=` line in the new
+mode. The summary JSON (`polywdl.doe.v1`) adds `params.mode`,
+`params.freq_alpha`, `params.novelty_lambda`, `summary.freq_records`,
+`summary.freq_nodes` (DAG nodes with a table row) and `summary.branch_nodes`
+(expanded nodes that keep ≥ 2 moves).
+
+## Measured check (fixture, 48 records)
+
+`fixtures/lichess_v02_sample.jsonl` with `--profile tier-s`, default mode
+versus `--mode freq-novelty --freq` built from the closed GMopenings book
+(277,015 records, `max_total` 65,000):
+
+| run | evaluated | freq_nodes | branch_nodes | pending order (ranks 9–10) |
+|---|---:|---:|---:|---|
+| `doe` | 8 | 0 | 0 | `f552ee…` (r 0.2490), `1297b2…` (r 0.2210) |
+| `freq-novelty` | 8 | 9 | 7 | `1297b2…`, `f552ee…` |
+
+The two runs evaluate the same book (pure reach never changes); the
+freq-novelty score reorders which frontier positions a wave asks Stockfish
+for first. The default run is byte-identical to the v0.9 plan JSONL.
+
+## What it does not do
+
+- It does not change `build-book` weights: the `.bin` still stores SF19 WDL
+  softmax probabilities, not frequency counts.
+- `mismatch` is an absolute per-edge difference, not a KL divergence; `pop`
+  is log-scaled and capped at 1; the three novelty terms have equal weight.
+- No external database is downloaded or committed: the table is a local
+  input, so its quality depends on the source you convert.
+
+## Tests
+
+`src/doe/freq.rs` (table parse, shares, popularity), `src/doe/config.rs`
+(mode parse, score factors), `src/doe/dag.rs` (node signals, mismatch max),
+`tests/freq_novelty.rs` (default mode unchanged, frequency reorder, branch
+novelty reorder, CLI flags and refusals),
+`scripts/test_make_freq_table.py` (book and explorer converters).
