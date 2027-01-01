@@ -88,3 +88,29 @@ def rows_from_explorer(path):
                 yield row
 
 
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--book", help="frequency-scale Polyglot .bin book")
+    src.add_argument("--explorer", help="Lichess Opening Explorer JSONL cache")
+    ap.add_argument("-o", "--out", required=True, help="freq JSONL to write")
+    args = ap.parse_args(argv)
+    rows = rows_from_book(args.book) if args.book else rows_from_explorer(args.explorer)
+    seen = set()
+    n = 0
+    with open(args.out, "w", encoding="utf-8") as out:
+        for row in rows:
+            key = row["key"].lower().removeprefix("0x").zfill(16)
+            if key in seen:
+                continue
+            seen.add(key)
+            moves = {u: int(v) for u, v in sorted(row.get("moves", {}).items()) if int(v) > 0}
+            out.write(json.dumps({"key": key, "total": int(row["total"]), "moves": moves},
+                                 separators=(",", ":")) + "\n")
+            n += 1
+    print(f"freq: {n} positions -> {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
