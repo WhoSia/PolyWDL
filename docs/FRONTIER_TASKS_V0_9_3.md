@@ -46,3 +46,6 @@ of 630,417 seed-queue evaluations ≈ 129.6 h. The 59.5 h of the Q300 report
 assumed every evaluation lands in the book; the frontier planner makes that
 assumption true. The plan JSONL, the summary JSON, `--order bfs`, the weights,
 the `.bin` format and plain `build-book` output are unchanged.
+
+v0.9.4: pending tasks at `ply == max_ply` are not exported (build-book pass 2
+never expands them, so they can add no entry); see `docs/WAVE2_18SHARDS_V0_9_4.md`.
