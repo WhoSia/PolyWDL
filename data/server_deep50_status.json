@@ -1,0 +1,23 @@
+{
+  "updated_kst": "2027-01-02T03:14:00+09:00",
+  "worker": "server-sf19-linux",
+  "wave": 66,
+  "profile": "tier-s",
+  "max_ply": 50,
+  "max_depth": 50,
+  "positions": 20094,
+  "entries": 31251,
+  "bin_bytes": 500016,
+  "bin_sha256": "03c0cc666225771d597cc3148a9be7e323b27e167d6e41a21eb5fb892519355e",
+  "engine": "Stockfish 19",
+  "engine_sha256_linux": "0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19",
+  "eval_depth": 14,
+  "multipv": 5,
+  "threads": 1,
+  "hash_mb": 128,
+  "seed_evals": 12569,
+  "wave_evals": 19675,
+  "evals_total": 32244,
+  "release_tag": "server-deep50-w66-20270102",
+  "asset": "polywdl_sf19_deep50_w66_20270102.bin"
+}
