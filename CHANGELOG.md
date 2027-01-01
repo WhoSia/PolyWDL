@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.8 (unreleased)
+
+- `polywdl book-inspect BOOK.bin --fen <FEN> [--json <OUT.json>]`: the book
+  entries under one position's key, with weight, probability, and whether the
+  book move is legal in that position. It reports no WDL, because books do not
+  store WDL.
+- `Move::to_uci()` writes promotions with their letter (`e7e8q`). The Wave 2
+  test now includes promotions, and a new test checks promotion round-trips.
+
 ## 0.9.6 (unreleased)
 
 - `polywdl book-diff OLD.bin NEW.bin [--json]`: positions and moves added or
