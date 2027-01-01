@@ -162,3 +162,99 @@ fn branch_novelty_boosts_a_multi_move_frontier_node() {
     assert!((d4_step.priority - base * 3.0).abs() <= base * 1e-12);
 }
 
+#[test]
+fn cli_freq_novelty_accepts_a_table_and_refuses_bad_combinations() {
+    let bin = env!("CARGO_BIN_EXE_polywdl");
+    let dir = std::env::temp_dir().join(format!("polywdl_freqnov_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let freq = dir.join("freq.jsonl");
+    fs::write(
+        &freq,
+        "{\"key\":\"463b96181691fc9c\",\"total\":1000,\"moves\":{\"d2d4\":1000}}\n\
+         {\"key\":\"830eb9b20758d1de\",\"total\":900}\n",
+    )
+    .unwrap();
+    let plan = dir.join("plan.jsonl");
+    let summary = dir.join("summary.json");
+    let tasks = dir.join("tasks.jsonl");
+    let out = Command::new(bin)
+        .args([
+            "plan-doe",
+            FIXTURE,
+            "--profile",
+            "tier-s",
+            "--max-evals",
+            "8",
+            "--max-tasks",
+            "4",
+            "--mode",
+            "freq-novelty",
+            "--freq",
+        ])
+        .arg(&freq)
+        .args(["--alpha", "0.8", "--lambda", "0.0", "-o"])
+        .arg(&plan)
+        .arg("--summary")
+        .arg(&summary)
+        .arg("--tasks")
+        .arg(&tasks)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    for needle in [
+        "plan-doe: order=doe mode=freq-novelty",
+        "alpha=0.8",
+        "lambda=0",
+        "freq: lines=2 records=2 duplicates=0 skipped=0 max_total=1000",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in\n{stdout}");
+    }
+    let rows = fs::read_to_string(&plan).unwrap();
+    let second = rows.lines().nth(1).unwrap();
+    assert!(
+        second.contains("\"key\":\"0x830eb9b20758d1de\""),
+        "{second}"
+    );
+    let json = fs::read_to_string(&summary).unwrap();
+    for needle in [
+        "\"mode\": \"freq-novelty\"",
+        "\"freq_alpha\": 0.8",
+        "\"novelty_lambda\": 0.0",
+        "\"freq_records\": 2",
+    ] {
+        assert!(json.contains(needle), "missing {needle:?} in\n{json}");
+    }
+    let task_rows = fs::read_to_string(&tasks).unwrap();
+    assert_eq!(task_rows.lines().count(), 4);
+    assert!(task_rows.lines().next().unwrap().contains("\"priority\":"));
+    // Misuse is refused with a reason.
+    let bad = Command::new(bin)
+        .args(["plan-doe", FIXTURE, "--freq"])
+        .arg(&freq)
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("--mode freq-novelty"));
+    let bfs = Command::new(bin)
+        .args([
+            "plan-doe",
+            FIXTURE,
+            "--mode",
+            "freq-novelty",
+            "--order",
+            "bfs",
+        ])
+        .output()
+        .unwrap();
+    assert!(!bfs.status.success());
+    let bogus = Command::new(bin)
+        .args(["plan-doe", FIXTURE, "--mode", "novelty"])
+        .output()
+        .unwrap();
+    assert!(!bogus.status.success());
+}
