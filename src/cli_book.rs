@@ -140,7 +140,9 @@ pub(crate) fn parse_factors(text: &str) -> Result<Vec<f64>, String> {
             .parse()
             .map_err(|_| format!("--factors: '{part}' is not a number"))?;
         if !value.is_finite() || value <= 0.0 {
-            return Err(format!("--factors: {value} must be finite and greater than 0"));
+            return Err(format!(
+                "--factors: {value} must be finite and greater than 0"
+            ));
         }
         out.push(value);
     }
