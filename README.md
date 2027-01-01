@@ -339,13 +339,15 @@ per-root yield with a zero-yield warning per shard. See
 
 ```sh
 polywdl book-diff old.bin new.bin --json diff.json
-polywdl book-report book.bin --eval evals.jsonl --json report.json
+polywdl book-report book.bin --eval evals.jsonl --factors 0.5,2.0 --json report.json
 ```
 
 `book-diff` matches positions by Zobrist key and moves by move code. The
 total-variation distance per common position is half the sum of absolute
 differences of the normalized move weights. `book-report` rebuilds the
-evaluations with tau halved and doubled; it does not change the default build.
+evaluations with each `--factors` value applied to tau (default 0.5 and 2.0);
+it does not change the default build. Factors must be 1 to 16 positive finite
+numbers, and any other input is refused with a reason.
 
 ## License
 
