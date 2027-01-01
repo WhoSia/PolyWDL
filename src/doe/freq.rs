@@ -74,3 +74,80 @@ impl FreqTable {
     }
 
     /// Stream a `polywdl.freq.v1` JSONL file (blank lines ignored).
+    pub fn load<R: BufRead>(reader: R) -> Result<FreqTable, String> {
+        let mut table = FreqTable::default();
+        for line in reader.split(b'\n') {
+            let line = line.map_err(|e| format!("read error: {e}"))?;
+            let text = std::str::from_utf8(&line).map_err(|_| "invalid UTF-8 line".to_string())?;
+            let text = text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            table.lines += 1;
+            match parse_line(text) {
+                Some((key, rec)) => {
+                    if table.records.contains_key(&key) {
+                        table.duplicates += 1;
+                        continue;
+                    }
+                    table.max_total = table.max_total.max(rec.total);
+                    table.records.insert(key, rec);
+                }
+                None => table.skipped += 1,
+            }
+        }
+        Ok(table)
+    }
+}
+
+fn positive_u64(obj: &Object, name: &str) -> Option<u64> {
+    match obj.get(name) {
+        Some(Json::Int(n)) if *n > 0 => Some(*n as u64),
+        _ => None,
+    }
+}
+
+fn parse_key(obj: &Object) -> Option<u64> {
+    if let Some(Json::Str(s)) = obj.get("key") {
+        let s = s.trim();
+        let hex = s.strip_prefix("0x").unwrap_or(s);
+        if let Ok(key) = u64::from_str_radix(hex, 16) {
+            return Some(key);
+        }
+    }
+    match obj.get("fen") {
+        Some(Json::Str(fen)) => hash_fen_str(fen).ok(),
+        _ => None,
+    }
+}
+
+fn parse_moves(obj: &Object) -> Option<HashMap<u16, u64>> {
+    let Some(Json::Obj(map)) = obj.get("moves") else {
+        return None;
+    };
+    let mut out = HashMap::new();
+    for (uci, value) in map {
+        if let (Ok(mv), Json::Int(n)) = (parse_uci(uci), value) {
+            if *n > 0 {
+                out.insert(mv, *n as u64);
+            }
+        }
+    }
+    Some(out)
+}
+
+fn parse_line(text: &str) -> Option<(u64, FreqRecord)> {
+    let Json::Obj(obj) = Json::parse(text).ok()? else {
+        return None;
+    };
+    let key = parse_key(&obj)?;
+    let moves = parse_moves(&obj);
+    let total = match positive_u64(&obj, "total") {
+        Some(total) => total,
+        None => moves.as_ref()?.values().sum(),
+    };
+    if total == 0 {
+        return None;
+    }
+    Some((key, FreqRecord { total, moves }))
+}
