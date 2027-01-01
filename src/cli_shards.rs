@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use polywdl::shard_ban::Policy;
 use polywdl::shard_select::SourceMode;
-use polywdl::shard_source::{load_policy, ShardInput};
+use polywdl::shard_source::{load_audit, load_policy, ShardInput};
 
 #[derive(Default)]
 pub struct ShardArgs {
@@ -29,8 +29,26 @@ impl ShardArgs {
         Ok(true)
     }
 
+    /// Roots given with `--shards`, in command line order.
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
     /// `None` when building from plain JSONL.
     pub fn load(&self, input: Option<&str>) -> Result<Option<(ShardInput, SourceMode)>, String> {
+        self.load_with(input, false)
+    }
+
+    /// Like `load`, but an empty selection is returned, not an error.
+    pub fn load_audit(&self) -> Result<Option<(ShardInput, SourceMode)>, String> {
+        self.load_with(None, true)
+    }
+
+    fn load_with(
+        &self,
+        input: Option<&str>,
+        allow_empty: bool,
+    ) -> Result<Option<(ShardInput, SourceMode)>, String> {
         if self.roots.is_empty() {
             if self.mode.is_some()
                 || self.selected_out.is_some()
@@ -47,7 +65,11 @@ impl ShardArgs {
             return Err("give either an input JSONL or --shards".to_string());
         }
         let mode = self.mode.unwrap_or(SourceMode::PinnedOnly);
-        let shards = load_policy(&self.roots, mode, self.policy)?;
+        let shards = if allow_empty {
+            load_audit(&self.roots, mode, self.policy)?
+        } else {
+            load_policy(&self.roots, mode, self.policy)?
+        };
         for q in &shards.report.quarantined {
             eprintln!("quarantined (root {}): {}", q.root, q.reason);
         }
