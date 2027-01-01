@@ -84,22 +84,22 @@ PolyGlot adapter) read the same file without changes.
 
 - **WDL model** — the exact Stockfish 19 (and 17.1) material-based
   win/draw/loss fit from `src/uci.cpp`.
-- **Weights** — expected-score softmax over multi-PV evaluations with a hard
+- **Weights** — expected-score softmax over Multi-PV evaluations with a hard
   blunder cutoff, quantized to 16-bit Polyglot weights that sum to 65,000 per
   position and never contain `w = 0`.
-- **Format** — standard, spec-pure Polyglot `.bin`: 16-byte big-endian
-  `>QHHI` entries, keys ascending, weights descending within a key,
-  `learn = 0`, standard castling encoding, per-position weight sum ≤ 65,535.
-- **Tooling** — the `polywdl` CLI (`wdl`, `hash`, `stats`, `build-sample`,
-  `build-book`) and `scripts/audit_book.py` (structure, reachability,
-  branching, root move table).
-- **Builder (`build-book`, v0.2)** — two-pass streaming build from Lichess
-  eval JSONL on `stdin`/file: pass 1 filters and weights positions, pass 2
-  runs a legal-move BFS from `startpos` up to `max_ply`, merges
-  transpositions, drops orphans and writes a deterministic `manifest.json`
-  (params, counts, max ply, input/book SHA-256).
+- **Format** — standard Polyglot `.bin`: 16-byte big-endian `>QHHI` entries,
+  keys ascending, weights descending within a key, `learn = 0`, standard
+  castling encoding, per-position weight sum ≤ 65,535.
+- **Tooling** — the `polywdl` Rust CLI (`wdl`, `hash`, `stats`, `build-book`,
+  `plan-doe`, `tiers`, `book-diff`, `book-inspect`, `book-report`, `close`,
+  `book-stats`, `spot-check`, `grid-audit`, …) and the Python harness under
+  `scripts/` (audit, benchmark, shard verification, worker helpers).
+- **Frequency + novelty planning** — `plan-doe --mode freq-novelty` ranks
+  frontier positions by book reach times a real-game frequency factor and a
+  novelty bonus (branch hot spots, book-vs-human disagreement, unexplored
+  positions). See [`docs/FREQ_NOVELTY_V1_0.md`](docs/FREQ_NOVELTY_V1_0.md).
 
-## Defaults (v0.2 production build)
+### Defaults (v0.2 production build)
 
 | Parameter | Value | Meaning |
 |---|---:|---|
@@ -109,7 +109,7 @@ PolyGlot adapter) read the same file without changes.
 | `cutoff_delta_cp` | **150** | drop moves more than 150 cp below the best |
 | `beta` | **0.0** | popularity-prior exponent (0 = pure WDL) |
 | `multipv` | **5** | PV lines used per position |
-| `max_ply` | **30** | BFS depth limit for `build-book` (entries for positions at depth < 30) |
+| `max_ply` | **30** | BFS depth limit for `build-book` (the deep-50 profile uses 50) |
 | weight sum | **65,000** | per position, headroom under 65,535 |
 | min weight | **1** | no zero-weight (dead) entries |
 
