@@ -39,8 +39,14 @@ fn identical_books_diff_to_zero() {
     let dir = scratch("same");
     let a = build(&dir, "a.bin", &[]);
     let text = polywdl(&["book-diff", &a, &a]);
-    assert!(text.contains("common=44 added_positions=0 removed_positions=0"), "{text}");
-    assert!(text.contains("top_move_changed=0 mean_tv=0.0000 max_tv=0.0000"), "{text}");
+    assert!(
+        text.contains("common=44 added_positions=0 removed_positions=0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("top_move_changed=0 mean_tv=0.0000 max_tv=0.0000"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -73,7 +79,10 @@ fn book_report_reads_eval_depth_and_tau_sensitivity() {
     assert!(text.contains("sensitivity: tau=0.50"), "{text}");
     assert!(text.contains("sensitivity: tau=2.00"), "{text}");
     let doc = std::fs::read_to_string(&json).unwrap();
-    assert!(doc.contains("\"schema\": \"polywdl.bookreport.v1\""), "{doc}");
+    assert!(
+        doc.contains("\"schema\": \"polywdl.bookreport.v1\""),
+        "{doc}"
+    );
     assert!(doc.contains("\"eval_positions\": 49"), "{doc}");
     assert_eq!(doc.matches("\"tau\": ").count(), 2, "{doc}");
 }
