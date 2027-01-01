@@ -39,6 +39,24 @@ pub fn load_policy(
     mode: SourceMode,
     policy: Policy,
 ) -> Result<ShardInput, String> {
+    load_with_empty(roots, mode, policy, false)
+}
+
+/// Like `load_policy`, but an empty selection is returned, not an error.
+pub fn load_audit(
+    roots: &[PathBuf],
+    mode: SourceMode,
+    policy: Policy,
+) -> Result<ShardInput, String> {
+    load_with_empty(roots, mode, policy, true)
+}
+
+fn load_with_empty(
+    roots: &[PathBuf],
+    mode: SourceMode,
+    policy: Policy,
+    allow_empty: bool,
+) -> Result<ShardInput, String> {
     let mut report = SourceReport::default();
     let (mut per_root, mut banned) = (Vec::new(), BTreeSet::new());
     let (mut min_depth, mut min_mpv) = (0, 0);
@@ -79,7 +97,7 @@ pub fn load_policy(
         add_priors(&grids, &mut records, &pinned, floor, &mut report)?;
     }
     let chosen = select(&records);
-    if chosen.is_empty() {
+    if chosen.is_empty() && !allow_empty {
         let why: Vec<&str> = report
             .quarantined
             .iter()
