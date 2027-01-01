@@ -87,3 +87,43 @@ fn report_total(audits: &[RootAudit], report: &SourceReport, problems: &mut Vec<
         ));
     }
 }
+
+/// Rebuild the records and compare with `book`, then report the yield per root.
+fn report_book(
+    path: &str,
+    jsonl: &str,
+    audits: &[RootAudit],
+    cfg: &BuildConfig,
+    problems: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
+    if jsonl.is_empty() {
+        problems.push("book: no verified record to rebuild from".to_string());
+        return Ok(());
+    }
+    let b = check_book(Path::new(path), jsonl, cfg)?;
+    println!(
+        "book: bytes={} sha256={} reproducible={} rebuild_sha256={}",
+        b.bytes,
+        b.sha256,
+        b.reproducible(),
+        b.rebuilt_sha256
+    );
+    if !b.reproducible() {
+        problems.push("book differs from a rebuild of these shards".to_string());
+    }
+    for a in audits {
+        let (hit, zero) = b.yield_of(a);
+        let n = a.tasks();
+        let pct = if n == 0 {
+            0.0
+        } else {
+            100.0 * hit as f64 / n as f64
+        };
+        println!("yield root {}: {hit}/{n} ({pct:.2}%)", a.index);
+        for (id, len) in zero {
+            warnings.push(format!("root {}: zero-yield shard {id} (0/{len})", a.index));
+        }
+    }
+    Ok(())
+}
