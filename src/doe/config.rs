@@ -312,4 +312,84 @@ mod tests {
         .validate()
         .is_err());
     }
+
+    fn novel(alpha: f64, lambda: f64) -> DoeConfig {
+        DoeConfig {
+            mode: Mode::FreqNovelty,
+            freq_alpha: alpha,
+            novelty_lambda: lambda,
+            ..DoeConfig::default()
+        }
+    }
+
+    #[test]
+    fn mode_parses_and_defaults_to_doe() {
+        assert_eq!(DoeConfig::default().mode, Mode::Doe);
+        assert_eq!(Mode::parse(" Freq_Novelty ").unwrap(), Mode::FreqNovelty);
+        assert_eq!(Mode::FreqNovelty.name(), "freq-novelty");
+        assert!(Mode::parse("novelty").is_err());
+        let bfs = DoeConfig {
+            mode: Mode::FreqNovelty,
+            order: Order::Bfs,
+            ..DoeConfig::default()
+        };
+        assert!(bfs.validate().is_err());
+        assert!(novel(1.5, 1.0).validate().is_err());
+        assert!(novel(-0.1, 1.0).validate().is_err());
+        assert!(novel(0.5, -1.0).validate().is_err());
+        assert!(novel(0.5, f64::NAN).validate().is_err());
+        assert!(novel(0.0, 0.0).validate().is_ok());
+    }
+
+    #[test]
+    fn doe_mode_score_is_the_plain_priority() {
+        let cfg = DoeConfig::default();
+        let s = NodeSignal {
+            freq_loaded: true,
+            has_freq: true,
+            pop: 1.0,
+            branch: true,
+            mismatch: 0.9,
+        };
+        assert_eq!(cfg.freq_factor(&s), 1.0);
+        assert_eq!(cfg.novelty_factor(&s), 1.0);
+        assert_eq!(cfg.score(0.4, 3, &s), cfg.priority(0.4, 3));
+    }
+
+    #[test]
+    fn freq_novelty_score_multiplies_frequency_and_novelty() {
+        let cfg = novel(0.5, 1.0);
+        let base = cfg.priority(0.8, 4);
+        // No table loaded: only the branch signal counts.
+        let branch_only = NodeSignal {
+            branch: true,
+            ..NodeSignal::default()
+        };
+        assert!((cfg.freq_factor(&branch_only) - 1.0).abs() < 1e-15);
+        assert!((cfg.novelty_factor(&branch_only) - (1.0 + 1.0 / 3.0)).abs() < 1e-15);
+        // Table loaded: frequent branch node vs unseen leaf.
+        let hot = NodeSignal {
+            freq_loaded: true,
+            has_freq: true,
+            pop: 1.0,
+            branch: true,
+            mismatch: 0.6,
+        };
+        let cold = NodeSignal {
+            freq_loaded: true,
+            ..NodeSignal::default()
+        };
+        assert!((cfg.freq_factor(&hot) - 1.0).abs() < 1e-15);
+        assert!((cfg.novelty_factor(&hot) - (1.0 + 1.6 / 3.0)).abs() < 1e-15);
+        assert!((cfg.freq_factor(&cold) - 0.5).abs() < 1e-15);
+        assert!((cfg.novelty_factor(&cold) - (1.0 + 1.0 / 3.0)).abs() < 1e-15);
+        let expect_hot = base * 1.0 * (1.0 + 1.6 / 3.0);
+        let expect_cold = base * 0.5 * (1.0 + 1.0 / 3.0);
+        assert!((cfg.score(0.8, 4, &hot) - expect_hot).abs() <= expect_hot * 1e-12);
+        assert!((cfg.score(0.8, 4, &cold) - expect_cold).abs() <= expect_cold * 1e-12);
+        // alpha 0 drops popularity; lambda 0 drops novelty.
+        let flat = novel(0.0, 0.0);
+        assert_eq!(flat.score(0.8, 4, &hot), base);
+        assert_eq!(flat.score(0.8, 4, &cold), base);
+    }
 }
