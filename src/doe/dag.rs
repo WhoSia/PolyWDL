@@ -346,10 +346,59 @@ mod tests {
         let mut dag = ReachDag::new();
         let mut heap = DoeHeap::new();
         heap.push(dag.insert_root(1, &cfg));
-        dag.add_edge(9, 1, 0.1, &mut heap, &cfg);
-        dag.add_edge(8, 1, 0.9, &mut heap, &cfg);
+        dag.add_edge(9, 1, 0.1, 0.0, &mut heap, &cfg);
+        dag.add_edge(8, 1, 0.9, 0.0, &mut heap, &cfg);
         assert_eq!(heap.pop().unwrap().key, 1);
         assert_eq!(heap.pop().unwrap().key, 8);
         assert_eq!(heap.pop().unwrap().key, 9);
+    }
+
+    #[test]
+    fn snapshots_carry_frequency_branch_and_mismatch_signals() {
+        use crate::doe::config::Mode;
+        use crate::doe::freq::{FreqRecord, FreqTable};
+        let mut freq = FreqTable::default();
+        freq.records.insert(
+            1,
+            FreqRecord {
+                total: 1000,
+                moves: None,
+            },
+        );
+        freq.records.insert(
+            10,
+            FreqRecord {
+                total: 100,
+                moves: None,
+            },
+        );
+        freq.max_total = 1000;
+        let cfg = DoeConfig {
+            mode: Mode::FreqNovelty,
+            ..DoeConfig::default()
+        };
+        let mut dag = ReachDag::new();
+        dag.freq = freq;
+        dag.branches.insert(10);
+        let mut heap = DoeHeap::new();
+        heap.push(dag.insert_root(1, &cfg));
+        dag.add_edge(10, 1, 0.5, 0.2, &mut heap, &cfg);
+        dag.add_edge(10, 1, 0.1, 0.7, &mut heap, &cfg);
+        dag.add_edge(11, 1, 0.4, 0.1, &mut heap, &cfg);
+        let hot = &dag.nodes[&10];
+        assert_eq!(hot.freq_total, 100);
+        assert!((hot.pop - (101.0f64.ln() / 1001.0f64.ln())).abs() < 1e-15);
+        assert!(hot.branch);
+        assert_eq!(hot.mismatch, 0.7, "the max over incoming edges");
+        let cold = &dag.nodes[&11];
+        assert_eq!((cold.freq_total, cold.pop, cold.branch), (0, 0.0, false));
+        // The branch + mismatch + popularity hot node outranks the unseen leaf
+        // at equal reach, and the default doe config ignores every signal.
+        let hot_item = dag.frontier_item(10, &cfg).unwrap();
+        let cold_item = dag.frontier_item(11, &cfg).unwrap();
+        assert!(hot_item.priority > cold_item.priority);
+        let plain = DoeConfig::default();
+        let hot_plain = dag.frontier_item(10, &plain).unwrap();
+        assert_eq!(hot_plain.priority, plain.priority(hot.r, 1));
     }
 }
