@@ -232,7 +232,9 @@ struct Counts {
 fn pending_items(dag: &mut ReachDag, heap: &mut DoeHeap, cfg: &DoeConfig) -> Vec<FrontierItem> {
     let mut items: Vec<FrontierItem> = Vec::new();
     while let Some(item) = heap.pop() {
-        if dag.is_current(&item) {
+        // build-book pass 2 never expands a position at max_ply, so evaluating
+        // one yields no entry; a node there is not a frontier task.
+        if dag.is_current(&item) && item.ply < cfg.max_ply {
             items.push(item);
         }
     }
