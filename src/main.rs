@@ -52,7 +52,7 @@ USAGE:
         [--max-evals N] [--max-tasks N] [--tasks <TASKS.jsonl>] [--profile <NAME>]
         [build-book tuning flags]
     polywdl tiers [--json]
-    polywdl build-book --shards <ROOT>... -o <BOOK.bin> [--selected-out <FILE>]
+    polywdl build-book --shards <ROOT> [--shards <ROOT>...] -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior] [--require-spot-check]
         [--quarantine-contributor]
     polywdl spot-check plan --root <ROOT> --shard <ID> --submission <NAME>
