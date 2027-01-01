@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.6 (unreleased)
+
+- `polywdl book-diff OLD.bin NEW.bin [--json]`: positions and moves added or
+  removed, top moves changed, and the mean and maximum total-variation distance
+  over common positions.
+- `polywdl book-report BOOK.bin [--eval EVAL.jsonl] [--json]`: book diagnostics,
+  depth and MultiPV distribution of the evaluations, and tau sensitivity
+  (rebuilt with tau halved and doubled).
+
 ## 0.9.5
 
 - `polywdl grid-audit --shards <ROOT>... [--book <BOOK.bin>]`: preflight of
