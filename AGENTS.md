@@ -38,6 +38,8 @@ or secrets.
   `profiles/engine_pins.json`, `tests/shard_ban.rs`, `tests/engine_pins.rs`
 - v0.9.3 frontier tasks: `docs/FRONTIER_TASKS_V0_9_3.md`, `plan-doe --tasks`,
   `scripts/plan_shards.py --keep-order`, `scripts/test_plan_shards.py`
+- v0.9.4 frontier boundary and ECO-less progress: `docs/WAVE2_18SHARDS_V0_9_4.md`,
+  `scripts/render_progress.py`, `src/doe/expand.rs`
 - Rust core: `src/` — `wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`,
   `zobrist_table.rs` (generated), `polyglot.rs`, `book.rs`, `eval.rs`,
   `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`
