@@ -41,6 +41,45 @@ Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/lapto
   moves) with `max_ply = 50`: opening theory plus the transition into the
   middle game. Weights are move probabilities, not game counts.
 
+## 60-second setup
+
+The file is standard, spec-pure Polyglot `.bin` — any Polyglot reader accepts
+it unchanged. The weights are a probability distribution, so pick a consumer
+that samples by weight (or choose the top move knowingly).
+
+**python-chess** (tested against the release asset):
+
+```python
+import chess, chess.polyglot
+
+with chess.polyglot.open_reader("laptop_deep50.bin") as reader:
+    board = chess.Board()
+    entry = reader.choice(board)          # weighted random by PolyWDL weight
+    print(entry.move, entry.weight)       # e2e4 35645  (54.84 %)
+    reader.get(board)                     # or simply the highest-weight move
+```
+
+**Lucas Chess R6.** Set the engine's book to the `.bin`, and set the book reply
+to **"Proportional random"** (`BOOK_RANDOM_PROPORTIONAL`) in the engine
+settings. The default *"Always the highest percentage"* (`BOOK_BEST_MOVE`)
+ignores the distribution and always plays the top-weighted move.
+
+**CuteChess.** GUI: *Engines → Edit engine → Book*, choose the `.bin` and the
+book depth. CLI: pass `book=` and `bookdepth=` per engine (or in `-each`);
+`bookdepth` is in full moves (30 = 60 plies), default 1000:
+
+```sh
+cutechess-cli -engine cmd=stockfish proto=uci name=SF -engine cmd=stockfish proto=uci name=SF2 \
+  -each tc=10+0.1 book=laptop_deep50.bin bookdepth=30 -rounds 10
+```
+
+**Arena.** Arena's own books are `.abk`; to use a Polyglot `.bin`, run the
+engine through the PolyGlot adapter — `polyglot.ini` with
+`[PolyGlot] EngineCommand=<engine.exe>`, `Book=true`,
+`BookFile=laptop_deep50.bin` — and install `polyglot.exe` as the engine.
+Other standard Polyglot consumers (Cute Chess, python-chess, BanksiaGUI, the
+PolyGlot adapter) read the same file without changes.
+
 ## What it does
 
 - **WDL model** — the exact Stockfish 19 (and 17.1) material-based
