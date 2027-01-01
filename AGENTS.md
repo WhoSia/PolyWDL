@@ -29,7 +29,7 @@ python3 scripts/test_bench_vs_gmopenings.py
 2. Production defaults in `src/weighting.rs`: tau 1.0, cutoff Δu <= 5.0 AND Δcp <= 150, beta 0.0, MultiPV 5, max_ply 30, quant sum 65,000. The best move is never dropped; ties break on the lower move code.
 3. `src/zobrist_table.rs` is generated from python-chess `POLYGLOT_RANDOM_ARRAY` — never hand-edit. The hash must match `fixtures/zobrist_vectors.tsv` (28 vectors, incl. EP and castling) and the replayed games in `fixtures/move_vectors.tsv`.
 4. Zero external Rust dependencies (std only, offline `cargo test`). Rust first: new core logic goes in `src/` (std-only), Python 3 stdlib in `scripts/` for tooling; no new runtime dependencies.
-5. License is not chosen yet: do not add a `LICENSE` file or Cargo `license` field.
+5. License: Apache-2.0 (`LICENSE` at the root, Cargo `license = "Apache-2.0"`); keep both.
 6. WDL formulas and coefficients follow `docs/DESIGN_V0_1.md` §4.
 7. `build-book` guarantees: legal moves only (real movegen incl. castling, en passant, promotions, pins), transpositions merged on the Polyglot Zobrist key, entries emitted only for positions reached at depth `< max_ply`, and every unreachable key dropped (100% reachability). The manifest SHA-256 of the `.bin` is deterministic across runs.
 8. Engine pin: official Stockfish 19 (`sf_19`) only — SHA-256 in `profiles/engine_pins.json` (windows `45bc8e49…`, linux `0f83d24c…`); `20 dev` is a moving target and excluded; engine versions are never mixed (`--strict-engine` default).
