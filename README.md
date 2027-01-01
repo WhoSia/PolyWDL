@@ -267,6 +267,8 @@ scripts/make_freq_table.py       Polyglot book / Lichess explorer cache -> freq 
 scripts/run_laptop_worker.ps1    dry-run-first laptop lease helper
 scripts/frontier_todo.py         plan-doe --tasks rows -> stockfish todo rows
 scripts/verify_shard.py          shard verifier (grid contributors)
+scripts/verify_status.py         status JSON vs .bin (bytes, sha256, positions, entries)
+data/server_deep50_status.json   server deep-50 WAVE 66 status
 data/laptop_frontier_status.json last uploaded laptop wave status
 fixtures/                        tiny eval, move, Zobrist and opening samples
 tests/                           Rust integration tests (DOE diamond, CLI, round-trip, ...)
@@ -282,6 +284,7 @@ cargo fmt --check
 python3 scripts/test_audit_book.py
 python3 scripts/test_bench_vs_gmopenings.py
 python3 scripts/test_make_freq_table.py
+python3 scripts/test_verify_status.py
 ```
 
 ## License and data
