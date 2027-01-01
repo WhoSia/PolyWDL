@@ -73,7 +73,8 @@ pub fn cmd_book_report(args: &[String]) -> Result<(), String> {
             println!("sensitivity: tau={tau:.2} {}", diff_line(d));
         }
         if let Some(out) = json {
-            fs::write(&out, report_json(&stats, &dist, &rows)).map_err(|e| format!("{out}: {e}"))?;
+            fs::write(&out, report_json(&stats, &dist, &rows))
+                .map_err(|e| format!("{out}: {e}"))?;
             println!("json: {out}");
         }
     } else if let Some(out) = json {
@@ -95,7 +96,9 @@ struct Distribution {
 fn eval_distribution(text: &str) -> Distribution {
     let mut d = Distribution::default();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let block = parse_eval_line(line).ok().and_then(|p| select_block(&p.evals).cloned());
+        let block = parse_eval_line(line)
+            .ok()
+            .and_then(|p| select_block(&p.evals).cloned());
         match block {
             Some(b) => {
                 d.positions += 1;
