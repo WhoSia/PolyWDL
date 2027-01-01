@@ -14,9 +14,10 @@
 //! cost 0). An edge into a key that already exists at a *different* ply is a
 //! repetition cycle and is skipped, which keeps propagation finite.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::doe::config::DoeConfig;
+use crate::doe::config::{DoeConfig, NodeSignal};
+use crate::doe::freq::FreqTable;
 use crate::doe::heap::{DoeHeap, FrontierItem};
 
 /// Lifecycle of a position in the expansion DAG.
@@ -48,6 +49,14 @@ pub struct DagNode {
     pub status: NodeStatus,
     pub no_record: bool,
     pub edges: Vec<ChildEdge>,
+    /// Real-game games reaching the position (0 = absent from the table).
+    pub freq_total: u64,
+    /// Normalized popularity in `[0, 1]` from the frequency table.
+    pub pop: f64,
+    /// The weighted eval record of this position keeps >= 2 moves.
+    pub branch: bool,
+    /// Max `|q(m|p) - h(m|p)|` over the incoming edges of the node.
+    pub mismatch: f64,
 }
 
 /// Reach-merge and transposition counters of one run.
@@ -73,6 +82,10 @@ pub struct ReachDag {
     pub counts: DagCounts,
     /// Four-field FEN of a node first seen as a child, for frontier task export.
     pub fens: HashMap<u64, String>,
+    /// Real-game frequency table (empty unless `--freq` is loaded).
+    pub freq: FreqTable,
+    /// Keys whose weighted eval record keeps >= 2 moves.
+    pub branches: HashSet<u64>,
 }
 
 impl ReachDag {
@@ -80,10 +93,17 @@ impl ReachDag {
         Self::default()
     }
 
-    /// The frontier snapshot of `node` under `cfg`.
-    pub fn snapshot(node: &DagNode, cfg: &DoeConfig) -> FrontierItem {
+    /// The frontier snapshot of `node` under `cfg` (scored with `freq_loaded`).
+    pub fn snapshot(node: &DagNode, cfg: &DoeConfig, freq_loaded: bool) -> FrontierItem {
+        let signal = NodeSignal {
+            freq_loaded,
+            has_freq: node.freq_total > 0,
+            pop: node.pop,
+            branch: node.branch,
+            mismatch: node.mismatch,
+        };
         FrontierItem {
-            priority: cfg.priority(node.r, node.ply),
+            priority: cfg.score(node.r, node.ply, &signal),
             ply: node.ply,
             key: node.key,
             version: node.version,
@@ -100,8 +120,12 @@ impl ReachDag {
             status: NodeStatus::Frontier,
             no_record: false,
             edges: Vec::new(),
+            freq_total: self.freq.total(key),
+            pop: self.freq.popularity(key),
+            branch: self.branches.contains(&key),
+            mismatch: 0.0,
         };
-        let item = Self::snapshot(&node, cfg);
+        let item = Self::snapshot(&node, cfg, !self.freq.is_empty());
         self.nodes.insert(key, node);
         self.counts.created_nodes += 1;
         item
@@ -110,7 +134,8 @@ impl ReachDag {
     /// The current frontier item of a node, if it still waits for evaluation.
     pub fn frontier_item(&self, key: u64, cfg: &DoeConfig) -> Option<FrontierItem> {
         let node = self.nodes.get(&key)?;
-        (node.status == NodeStatus::Frontier).then(|| Self::snapshot(node, cfg))
+        (node.status == NodeStatus::Frontier)
+            .then(|| Self::snapshot(node, cfg, !self.freq.is_empty()))
     }
 
     /// True when `item` is still the node's current frontier snapshot.
@@ -154,12 +179,14 @@ impl ReachDag {
     }
 
     /// Add a direct edge contribution `delta` into `child_key` at `child_ply`
-    /// and merge it through the DAG (see the module docs).
+    /// and merge it through the DAG (see the module docs). `mismatch` is the
+    /// edge's `|q(m|p) - h(m|p)|`; the node keeps the maximum over its edges.
     pub fn add_edge(
         &mut self,
         child_key: u64,
         child_ply: u32,
         delta: f64,
+        mismatch: f64,
         heap: &mut DoeHeap,
         cfg: &DoeConfig,
     ) {
@@ -173,13 +200,20 @@ impl ReachDag {
                     status: NodeStatus::Frontier,
                     no_record: false,
                     edges: Vec::new(),
+                    freq_total: self.freq.total(child_key),
+                    pop: self.freq.popularity(child_key),
+                    branch: self.branches.contains(&child_key),
+                    mismatch,
                 };
-                heap.push(Self::snapshot(&node, cfg));
+                heap.push(Self::snapshot(&node, cfg, !self.freq.is_empty()));
                 self.nodes.insert(child_key, node);
                 self.counts.created_nodes += 1;
             }
             Some(ply) if ply == child_ply => {
                 self.counts.transposition_edges += 1;
+                if let Some(node) = self.nodes.get_mut(&child_key) {
+                    node.mismatch = node.mismatch.max(mismatch);
+                }
                 self.propagate(child_key, delta, heap, cfg);
             }
             Some(_) => self.counts.repetition_edges += 1,
@@ -188,6 +222,7 @@ impl ReachDag {
 
     /// Add `delta` to a known node, then to its descendants when expanded.
     fn propagate(&mut self, key: u64, delta: f64, heap: &mut DoeHeap, cfg: &DoeConfig) {
+        let freq_loaded = !self.freq.is_empty();
         let Some(node) = self.nodes.get_mut(&key) else {
             return;
         };
@@ -195,7 +230,7 @@ impl ReachDag {
         match node.status {
             NodeStatus::Frontier => {
                 node.version += 1;
-                let item = Self::snapshot(node, cfg);
+                let item = Self::snapshot(node, cfg, freq_loaded);
                 self.counts.frontier_merges += 1;
                 heap.push(item);
             }
@@ -235,11 +270,11 @@ mod tests {
         let mut heap = DoeHeap::new();
         heap.push(dag.insert_root(1, &cfg));
         // root -> a (0.5), root -> b (0.25)
-        dag.add_edge(10, 1, 0.5, &mut heap, &cfg);
-        dag.add_edge(20, 1, 0.25, &mut heap, &cfg);
+        dag.add_edge(10, 1, 0.5, 0.0, &mut heap, &cfg);
+        dag.add_edge(20, 1, 0.25, 0.0, &mut heap, &cfg);
         // a -> x (0.4), b -> x (0.8)  => R(x) = 0.5*0.4 + 0.25*0.8 = 0.40
-        dag.add_edge(30, 2, 0.5 * 0.4, &mut heap, &cfg);
-        dag.add_edge(30, 2, 0.25 * 0.8, &mut heap, &cfg);
+        dag.add_edge(30, 2, 0.5 * 0.4, 0.0, &mut heap, &cfg);
+        dag.add_edge(30, 2, 0.25 * 0.8, 0.0, &mut heap, &cfg);
         assert!((dag.nodes[&30].r - 0.40).abs() < 1e-15);
         assert_eq!(dag.counts.transposition_edges, 1);
         assert_eq!(dag.counts.frontier_merges, 1);
@@ -254,13 +289,13 @@ mod tests {
         let mut dag = ReachDag::new();
         let mut heap = DoeHeap::new();
         dag.insert_root(1, &cfg);
-        dag.add_edge(10, 1, 0.5, &mut heap, &cfg); // a
+        dag.add_edge(10, 1, 0.5, 0.0, &mut heap, &cfg); // a
         dag.mark_expanded(10, vec![edge(1, 100, 0.6), edge(2, 101, 0.4)]);
-        dag.add_edge(100, 2, 0.5 * 0.6, &mut heap, &cfg);
-        dag.add_edge(101, 2, 0.5 * 0.4, &mut heap, &cfg);
+        dag.add_edge(100, 2, 0.5 * 0.6, 0.0, &mut heap, &cfg);
+        dag.add_edge(101, 2, 0.5 * 0.4, 0.0, &mut heap, &cfg);
         assert!(dag.is_evaluated(10));
         // Second path into the already expanded node a: delta 0.2.
-        dag.add_edge(10, 1, 0.2, &mut heap, &cfg);
+        dag.add_edge(10, 1, 0.2, 0.0, &mut heap, &cfg);
         assert_eq!(dag.counts.reused_evaluated, 1);
         assert!((dag.nodes[&10].r - 0.7).abs() < 1e-15);
         assert!((dag.nodes[&100].r - 0.7 * 0.6).abs() < 1e-15);
@@ -275,7 +310,7 @@ mod tests {
         let mut dag = ReachDag::new();
         let mut heap = DoeHeap::new();
         dag.insert_root(1, &cfg);
-        dag.add_edge(1, 4, 0.01, &mut heap, &cfg); // back to the root key at ply 4
+        dag.add_edge(1, 4, 0.01, 0.0, &mut heap, &cfg); // back to the root key at ply 4
         assert_eq!(dag.counts.repetition_edges, 1);
         assert_eq!(dag.counts.transposition_edges, 0);
         assert_eq!(dag.nodes[&1].r, 1.0);
@@ -288,13 +323,13 @@ mod tests {
         let mut dag = ReachDag::new();
         let mut heap = DoeHeap::new();
         dag.insert_root(1, &cfg);
-        dag.add_edge(2, 1, 0.6, &mut heap, &cfg);
-        dag.add_edge(3, 1, 0.4, &mut heap, &cfg);
+        dag.add_edge(2, 1, 0.6, 0.0, &mut heap, &cfg);
+        dag.add_edge(3, 1, 0.4, 0.0, &mut heap, &cfg);
         dag.mark_expanded(2, vec![edge(1, 4, 1.0)]);
         dag.mark_expanded(3, vec![edge(1, 4, 0.5), edge(2, 5, 0.5)]);
-        dag.add_edge(4, 2, 0.6 * 1.0, &mut heap, &cfg);
-        dag.add_edge(4, 2, 0.4 * 0.5, &mut heap, &cfg);
-        dag.add_edge(5, 2, 0.4 * 0.5, &mut heap, &cfg);
+        dag.add_edge(4, 2, 0.6 * 1.0, 0.0, &mut heap, &cfg);
+        dag.add_edge(4, 2, 0.4 * 0.5, 0.0, &mut heap, &cfg);
+        dag.add_edge(5, 2, 0.4 * 0.5, 0.0, &mut heap, &cfg);
         let layer1 = dag.nodes[&2].r + dag.nodes[&3].r;
         let layer2 = dag.nodes[&4].r + dag.nodes[&5].r;
         assert!((layer1 - 1.0).abs() < 1e-15);
