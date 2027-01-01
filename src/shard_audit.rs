@@ -111,3 +111,44 @@ pub fn duplicates(roots: &[RootAudit]) -> (usize, usize) {
     let cross = owners.values().filter(|&&n| n > 1).count();
     (total - all.len(), cross)
 }
+
+/// The merged book compared with a rebuild from the same shards.
+pub struct BookCheck {
+    pub bytes: usize,
+    pub sha256: String,
+    pub rebuilt_sha256: String,
+    pub keys: BTreeSet<u64>,
+}
+
+impl BookCheck {
+    pub fn reproducible(&self) -> bool {
+        self.sha256 == self.rebuilt_sha256
+    }
+
+    /// `(positions in the book, zero-yield shards with their task counts)`.
+    pub fn yield_of(&self, root: &RootAudit) -> (usize, Vec<(String, usize)>) {
+        let (mut hit, mut zero) = (0, Vec::new());
+        for shard in &root.shards {
+            let n = shard.keys.iter().filter(|k| self.keys.contains(k)).count();
+            hit += n;
+            if n == 0 && !shard.keys.is_empty() {
+                zero.push((shard.id.clone(), shard.keys.len()));
+            }
+        }
+        (hit, zero)
+    }
+}
+
+/// Read `book` and rebuild the same records with `cfg`; compare the hashes.
+pub fn check_book(book: &Path, jsonl: &str, cfg: &BuildConfig) -> Result<BookCheck, String> {
+    let data = std::fs::read(book).map_err(|e| format!("{}: {e}", book.display()))?;
+    let entries = read_book_bytes(&data).map_err(|e| e.to_string())?;
+    let mut rebuilt = Vec::new();
+    build_book_from_jsonl(jsonl.as_bytes(), &mut rebuilt, cfg)?;
+    Ok(BookCheck {
+        bytes: data.len(),
+        sha256: sha256_hex(&data),
+        rebuilt_sha256: sha256_hex(&rebuilt),
+        keys: entries.iter().map(|e| e.key).collect(),
+    })
+}
