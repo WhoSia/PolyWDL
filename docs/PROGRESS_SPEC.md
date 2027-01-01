@@ -26,7 +26,7 @@ never counts as submitted or verified.
 |---|---|
 | `generated_at` | UTC time of the report |
 | `total` | positions per state and `lichess_prior` |
-| `eco` | the same per ECO letter |
+| `eco` | the same per ECO letter (`-` for tasks without an ECO code, e.g. frontier tasks) |
 | `ply` | the same per seed ply |
 
 In the bar, `#` is verified, `+` submitted, `-` claimed, `.` unclaimed.
