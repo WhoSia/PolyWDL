@@ -7,6 +7,7 @@ mod cli_audit;
 mod cli_audit_plan;
 mod cli_coverage;
 mod cli_doe;
+mod cli_grid_audit;
 mod cli_openings;
 mod cli_shards;
 mod cli_sources_json;
@@ -58,6 +59,9 @@ USAGE:
     polywdl spot-check plan --root <ROOT> --shard <ID> --submission <NAME>
         --seed <HEX32+> -o <TASKS.jsonl> [--epsilon 0.02] [--gap-cp 150] [--blunder-cp 150]
     polywdl spot-check verify --root <ROOT> --shard <ID>
+    polywdl grid-audit --shards <ROOT> [--shards <ROOT>...] [--book <BOOK.bin>]
+        [--source-mode pinned-only|pinned-plus-lichess-prior] [--require-spot-check]
+        [--quarantine-contributor] [build-book tuning flags]
     polywdl book-stats <BOOK.bin> [--json <OUT.json>]
     polywdl close <BOOK.bin> -o <OUT.bin> [--max-ply N] [--json <STATS.json>]
     polywdl seed-openings <ECO.tsv>... -o <QUEUE.jsonl> [--max-ply 30]
@@ -107,6 +111,7 @@ fn main() -> ExitCode {
         "book-stats" => cli_v08::cmd_book_stats(&args[1..]),
         "plan-doe" => cli_doe::cmd_plan_doe(&args[1..]),
         "tiers" => cli_doe::cmd_tiers(&args[1..]),
+        "grid-audit" => cli_grid_audit::cmd_grid_audit(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
