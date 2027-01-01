@@ -170,38 +170,44 @@ See [`docs/DESIGN_V0_1.md`](docs/DESIGN_V0_1.md) for the maths and format
 details, and [`docs/BUILD_LICHESS_V0_2.md`](docs/BUILD_LICHESS_V0_2.md) for
 the v0.2 two-pass streaming builder, its manifest and verification results.
 
-## Consumer note (reading the book)
+## Feature guides
 
-The weights are plain Polyglot weights: a standard reader samples moves
-proportionally to `w_i / Σw`. One example consumer is **Lucas Chess R6**,
-whose default book reply is *"Always the highest percentage"*
-(`BOOK_BEST_MOVE`) — that ignores the distribution and always plays the
-top-weighted move. To use the weighted probabilities, set the engine's book
-reply to **"Proportional random"** (`BOOK_RANDOM_PROPORTIONAL`) in the engine
-settings. Other standard consumers such as `python-chess`, Cute Chess, Arena
-and BanksiaGUI read the same file without changes.
+| Version | Feature | Guide |
+|---|---|---|
+| v0.2 | streaming `build-book` from Lichess eval JSONL, BFS by ply, deterministic manifest | [BUILD_LICHESS_V0_2.md](docs/BUILD_LICHESS_V0_2.md) |
+| v0.3 | opening seeds, Stockfish plan, sidecar | [SEED_AND_PLAN_V0_3.md](docs/SEED_AND_PLAN_V0_3.md) |
+| v0.4 | Stockfish runner and seed coverage | [RUNNER_AND_COVERAGE_V0_4.md](docs/RUNNER_AND_COVERAGE_V0_4.md) |
+| v0.6 | compute grid (opt-in worker, shards) | [CONTRIBUTING_COMPUTE.md](docs/CONTRIBUTING_COMPUTE.md) |
+| v0.7 | build from verified shards | [BUILD_SOURCE_MODES.md](docs/BUILD_SOURCE_MODES.md) |
+| v0.8 | `close`, `book-stats`, `--profile balanced\|sharp\|wide\|tournament`, GMopenings benchmark | [V0_8_CLOSURE_AND_PROFILES.md](docs/V0_8_CLOSURE_AND_PROFILES.md) |
+| v0.9 | `plan-doe` drop-out expansion, transposition DAG reach merge, `tiers` (S/M/L) | [V0_9_DOE_AND_TIERS.md](docs/V0_9_DOE_AND_TIERS.md) |
+| v0.9.1 | `spot-check` and quarantine | [SPOT_CHECK.md](docs/SPOT_CHECK.md) |
+| v0.9.3 | `plan-doe --tasks` frontier tasks | [FRONTIER_TASKS_V0_9_3.md](docs/FRONTIER_TASKS_V0_9_3.md) |
+| v0.9.4 | ply-30 boundary, ECO-less progress rendering | [WAVE2_18SHARDS_V0_9_4.md](docs/WAVE2_18SHARDS_V0_9_4.md) |
+| v0.9.5 | `grid-audit` of grid roots before/after a merge | [GRID_AUDIT_V0_9_5.md](docs/GRID_AUDIT_V0_9_5.md) |
+| v0.9.6 | `book-diff`, `book-report` (tau sensitivity) | [CHANGELOG.md](CHANGELOG.md) |
+| v0.9.8 | `book-inspect` | [CHANGELOG.md](CHANGELOG.md) |
+| v0.9.9 | worker profiles, laptop helper, deep-40/deep-50 expansion | [WORKER_PROFILES_V0_9_9.md](docs/WORKER_PROFILES_V0_9_9.md), [DEEP_EXPANSION_V0_9_9.md](docs/DEEP_EXPANSION_V0_9_9.md) |
+| v1.0 | `plan-doe --mode freq-novelty` (frequency + novelty frontier) | [FREQ_NOVELTY_V1_0.md](docs/FREQ_NOVELTY_V1_0.md) |
 
-## Baseline audit (sanity check)
+Per-version history and measurements are in [CHANGELOG.md](CHANGELOG.md),
+[DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md),
+[BENCH_VS_GMOPENINGS.md](docs/BENCH_VS_GMOPENINGS.md),
+[GRID_AUDIT_V0_9_5.md](docs/GRID_AUDIT_V0_9_5.md) and
+[MULTIPV_COMPARISON.md](docs/MULTIPV_COMPARISON.md).
 
-`scripts/audit_book.py` on the widely distributed Lucas Chess `GMopenings.bin`
-(12,830,384 bytes):
+### A book in one command (deep expansions, tiers, frequency planning)
 
-- 801,899 entries, 754,337 positions; structure valid, but **2 positions sum
-  above 65,535** (root 71,431; after 1.e4 70,438)
-- 95.72% of positions have a single move; weight median 2 (frequency-scale
-  counts, not evaluations)
-- starting-position moves reach 307,002 positions (277,015 book keys +
-  29,987 leaves); **477,322 book keys (63.28%) are unreachable** from the
-  start position
-
-## Roadmap
-
-- **v0.2 (done)** — streaming `build-book` from Lichess eval JSONL, BFS
-  expansion from the start position up to `max_ply = 30`, transposition
-  merging, 100% reachability (0 orphan keys), legal-move validation, and a
-  deterministic SHA-256 manifest. See `docs/BUILD_LICHESS_V0_2.md`.
-- **Phase 2 (optional)** — refine the key early nodes with Stockfish 19
-  multi-PV on a dedicated server-class CPU machine.
+```sh
+# tier-s rule, deeper boundary (deep-40 / deep-50; see DEEP_EXPANSION_V0_9_9.md)
+polywdl build-book evals.jsonl -o book50.bin --profile tier-s --max-ply 50
+# order the next evaluation wave, export frontier tasks
+polywdl plan-doe evals.jsonl --profile tier-s --max-ply 50 --max-evals 500 \
+    --max-tasks 400 --tasks tasks50.jsonl --summary plan50.json
+# same, weighted by real-game frequency + novelty
+polywdl plan-doe evals.jsonl --profile tier-s --mode freq-novelty --freq gm.freq.jsonl \
+    --tasks tasks50.jsonl --summary plan50.json
+```
 
 ## Repository layout
 
