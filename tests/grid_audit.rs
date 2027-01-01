@@ -94,3 +94,52 @@ fn run(args: &[&str]) -> std::process::Output {
     Command::new(bin()).args(args).output().unwrap()
 }
 
+#[test]
+fn grid_audit_reports_roots_yield_and_reproducible_book() {
+    let a = TestGrid::new("ga-a", "1", &[record(P, "", "e2e4", 14, 1000)]);
+    let b = TestGrid::new("ga-b", "1", &[record(P, "e2e4", "e7e5", 14, 1000)]);
+    let book = std::env::temp_dir().join(format!("polywdl_ga_{}.bin", std::process::id()));
+    let built = run(&[
+        "build-book",
+        "--shards",
+        a.0.to_str().unwrap(),
+        "--shards",
+        b.0.to_str().unwrap(),
+        "-o",
+        book.to_str().unwrap(),
+    ]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let out = run(&[
+        "grid-audit",
+        "--shards",
+        a.0.to_str().unwrap(),
+        "--shards",
+        b.0.to_str().unwrap(),
+        "--book",
+        book.to_str().unwrap(),
+    ]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for needle in [
+        "grid-audit: roots=2 mode=pinned-only engine=Mock 1 max_ply=30",
+        "root 0: shards=1 receipts=1 missing=0 quarantined=0 tasks=1 ply=0..0 boundary=0",
+        "root 1: shards=1 receipts=1 missing=0 quarantined=0 tasks=1 ply=0..0 boundary=0",
+        "total: tasks=2 records=2 positions=2 duplicates=0 cross_root=0 unverified_submissions=0",
+        "reproducible=true",
+        "yield root 0: 1/1 (100.00%)",
+        "yield root 1: 1/1 (100.00%)",
+        "audit: problems=0 warnings=0",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in\n{stdout}");
+    }
+    let _ = fs::remove_file(&book);
+}
+
