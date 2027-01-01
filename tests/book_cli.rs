@@ -93,7 +93,10 @@ fn report_in(args: &[&str]) -> (bool, String) {
         .args(args)
         .output()
         .expect("run polywdl");
-    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
 }
 
 #[test]
@@ -101,7 +104,16 @@ fn factors_choose_the_tau_rebuilds_and_default_to_half_and_double() {
     let dir = scratch("factors");
     let a = build(&dir, "a.bin", &[]);
     let json = dir.join("f.json");
-    polywdl(&["book-report", &a, "--eval", FIXTURE, "--factors", "1, 0.25", "--json", json.to_str().unwrap()]);
+    polywdl(&[
+        "book-report",
+        &a,
+        "--eval",
+        FIXTURE,
+        "--factors",
+        "1, 0.25",
+        "--json",
+        json.to_str().unwrap(),
+    ]);
     let doc = std::fs::read_to_string(&json).unwrap();
     assert!(doc.contains("\"tau\": 1.00"), "{doc}");
     assert!(doc.contains("\"tau\": 0.25"), "{doc}");
@@ -137,7 +149,14 @@ fn the_default_factors_are_half_and_double() {
     let dir = scratch("defaults");
     let a = build(&dir, "a.bin", &[]);
     let json = dir.join("d.json");
-    polywdl(&["book-report", &a, "--eval", FIXTURE, "--json", json.to_str().unwrap()]);
+    polywdl(&[
+        "book-report",
+        &a,
+        "--eval",
+        FIXTURE,
+        "--json",
+        json.to_str().unwrap(),
+    ]);
     let doc = std::fs::read_to_string(&json).unwrap();
     assert!(doc.contains("\"tau\": 0.50"), "{doc}");
     assert!(doc.contains("\"tau\": 2.00"), "{doc}");
