@@ -1,11 +1,11 @@
 ﻿{
-    "updated_kst":  "2027-01-01T21:42:03+09:00",
+    "updated_kst":  "2027-01-01T22:02:01+09:00",
     "worker":  "laptop-sf19",
-    "wave":  70,
+    "wave":  75,
     "max_ply":  50,
     "max_depth":  50,
-    "positions":  14689,
-    "entries":  23757,
-    "bin_bytes":  380112,
-    "bin_sha256":  "81552c5e74e0d9e771c34bd48e9446ef9faeb2e8e558a0398a3b5efdb8e71541"
+    "positions":  15889,
+    "entries":  25704,
+    "bin_bytes":  411264,
+    "bin_sha256":  "70ec01a305eb1b7adb006b2c508b8cba20db857759f52148775502ceee1b5732"
 }
