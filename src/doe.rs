@@ -13,11 +13,13 @@
 //! * [`expand`] — the expansion loop and its summary
 //! * [`report`] — plan JSONL lines and the summary JSON document
 //! * [`tier`] — Tier S / M / L presets from the Q260 blueprint
+//! * [`freq`] — real-game frequency table for the opt-in `freq-novelty` mode
 
 pub mod config;
 pub mod dag;
 pub mod evalmap;
 pub mod expand;
+pub mod freq;
 pub mod heap;
 pub mod report;
 pub mod tier;
