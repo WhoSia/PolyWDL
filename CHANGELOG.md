@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.9 (unreleased)
+
+- License: Apache-2.0 (`LICENSE` at the root, `license` in `Cargo.toml`, README).
+- `profiles/worker_profiles.json` (`polywdl.workers.v1`): selectable worker routes
+  `server`, `laptop`, `both` (`max_threads`, `hash_mb`, `default_limit`, `work_root`
+  `Documents/PolyWDL_DATA`, `resume_safe`). `scripts/run_laptop_worker.ps1` runs one
+  evaluation lease from a stockfish todo: dry run by default, `-Run` checks the
+  Stockfish 19 windows pin first. `scripts/frontier_todo.py` turns `plan-doe --tasks`
+  rows into runner todo rows (`multipv`, `min_depth`, priority order, ply boundary).
+- `profiles/deep_profiles.json` (`polywdl.deep_profiles.v1`): `deep-40` and `deep-50`
+  are the `tier-s` rule with only `max_ply` moved (40 / 50), published with their
+  cost envelope (`docs/DEEP_EXPANSION_V0_9_9.md`). Defaults (`max_ply 30`, Tier
+  S/M/L presets, Rust core) are unchanged.
+- Tests: `scripts/test_worker_profiles.py`, `scripts/test_frontier_todo.py`.
+
 ## 0.9.8 (unreleased)
 
 - `polywdl book-inspect BOOK.bin --fen <FEN> [--json <OUT.json>]`: the book
