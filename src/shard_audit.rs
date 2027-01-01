@@ -81,3 +81,33 @@ fn audit_root(index: usize, root: &Path, max_ply: i64) -> Result<RootAudit, Stri
         boundary,
     })
 }
+
+/// Audit each root in command line order.
+pub fn audit_roots(roots: &[PathBuf], max_ply: i64) -> Result<Vec<RootAudit>, String> {
+    roots
+        .iter()
+        .enumerate()
+        .map(|(i, root)| audit_root(i, root, max_ply))
+        .collect()
+}
+
+/// `(duplicate task keys, keys that appear in more than one root)`.
+pub fn duplicates(roots: &[RootAudit]) -> (usize, usize) {
+    let mut all: BTreeSet<u64> = BTreeSet::new();
+    let mut owners: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut total = 0;
+    for root in roots {
+        let local: BTreeSet<u64> = root
+            .shards
+            .iter()
+            .flat_map(|s| s.keys.iter().copied())
+            .collect();
+        total += root.tasks();
+        for key in &local {
+            *owners.entry(*key).or_default() += 1;
+        }
+        all.extend(local);
+    }
+    let cross = owners.values().filter(|&&n| n > 1).count();
+    (total - all.len(), cross)
+}
