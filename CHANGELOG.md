@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.5
+
+- `polywdl grid-audit --shards <ROOT>... [--book <BOOK.bin>]`: preflight of
+  grid roots and post-build check. Per root it reports manifest shards,
+  verification receipts, missing and quarantined shards, task count, the `ply`
+  range and tasks at `ply >= max_ply`; missing or quarantined shards, duplicate
+  task keys across roots, ply-boundary tasks and unverified submissions are
+  problems (exit status 2). With `--book` it rebuilds the record set to
+  compare the `.bin` SHA-256 (`reproducible`) and reports the per-root yield,
+  warning about zero-yield shards. See `docs/GRID_AUDIT_V0_9_5.md`.
+- `shard_source::load_audit` (and `ShardArgs::load_audit`) keep an empty
+  selection as an empty input instead of an error, for the audit path only.
+- Tests: `tests/grid_audit.rs` (5 CLI tests).
+
+Plain JSONL builds, `build-book --shards`, the `.bin` format and its manifest
+are unchanged.
+
 ## 0.9.4
 
 - `render_progress.py` counts frontier tasks without an ECO code (`eco: ""`)
