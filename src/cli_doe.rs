@@ -4,9 +4,10 @@ use std::fs;
 use std::io::{self, BufReader};
 
 use polywdl::build::BuildConfig;
-use polywdl::doe::config::{DoeConfig, Order};
+use polywdl::doe::config::{DoeConfig, Mode, Order};
 use polywdl::doe::evalmap::load;
-use polywdl::doe::expand::{run_plan, StepStatus};
+use polywdl::doe::expand::{run_plan_with, StepStatus};
+use polywdl::doe::freq::FreqTable;
 use polywdl::doe::report::{plan_jsonl, summary_json, summary_line, tasks_jsonl};
 use polywdl::doe::tier::{tier_profiles_json, TierPreset, TIER_PRESETS};
 use polywdl::profile::BookProfile;
@@ -45,6 +46,7 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
     let mut out: Option<String> = None;
     let mut summary_path: Option<String> = None;
     let mut tasks_path: Option<String> = None;
+    let mut freq_path: Option<String> = None;
     let mut cfg = DoeConfig::default();
     if let Some(pos) = args.iter().position(|a| a == "--profile") {
         let name = args.get(pos + 1).ok_or("--profile needs a profile name")?;
@@ -79,6 +81,10 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
             "--max-evals" => cfg.max_evals = Some(crate::parse_opt(args, &mut i, "--max-evals")?),
             "--max-tasks" => cfg.max_tasks = crate::parse_opt(args, &mut i, "--max-tasks")?,
             "--order" => cfg.order = Order::parse(crate::next_arg(args, &mut i)?)?,
+            "--mode" => cfg.mode = Mode::parse(crate::next_arg(args, &mut i)?)?,
+            "--freq" => freq_path = Some(crate::next_arg(args, &mut i)?.to_string()),
+            "--alpha" => cfg.freq_alpha = crate::parse_opt(args, &mut i, "--alpha")?,
+            "--lambda" => cfg.novelty_lambda = crate::parse_opt(args, &mut i, "--lambda")?,
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown argument '{other}'"))
             }
@@ -92,6 +98,9 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
         i += 1;
     }
     cfg.validate()?;
+    if cfg.mode == Mode::Doe && freq_path.is_some() {
+        return Err("--freq needs --mode freq-novelty".to_string());
+    }
     if tasks_path.is_some() && cfg.max_tasks == 0 {
         return Err("--tasks needs --max-tasks N (how many pending frontier tasks)".to_string());
     }
@@ -104,12 +113,20 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
         ))
     };
     let map = load(reader, cfg.multipv)?;
-    let report = run_plan(&map, &cfg)?;
+    let freq = match &freq_path {
+        Some(path) => {
+            let file = fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+            FreqTable::load(BufReader::new(file))?
+        }
+        None => FreqTable::default(),
+    };
+    let report = run_plan_with(&map, &cfg, &freq)?;
     let w = &cfg.weight;
     println!(
-        "plan-doe: order={} model={} tau={} cutoff_u={} cutoff_cp={} beta={} top_k={} multipv={} \
-         max_ply={} depth={} b={} gamma={} c={} max_evals={} max_tasks={}",
+        "plan-doe: order={} mode={} model={} tau={} cutoff_u={} cutoff_cp={} beta={} top_k={} multipv={} \
+         max_ply={} depth={} b={} gamma={} alpha={} lambda={} c={} max_evals={} max_tasks={}",
         cfg.order.name(),
+        cfg.mode.name(),
         w.model.name(),
         w.tau,
         w.cutoff_delta_u,
@@ -121,6 +138,8 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
         cfg.depth,
         cfg.b_hat,
         cfg.gamma,
+        cfg.freq_alpha,
+        cfg.novelty_lambda,
         cfg.cost(),
         opt_text(cfg.max_evals),
         cfg.max_tasks
@@ -132,6 +151,16 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
         map.duplicates,
         map.records.len()
     );
+    if cfg.mode == Mode::FreqNovelty {
+        println!(
+            "freq: lines={} records={} duplicates={} skipped={} max_total={}",
+            freq.lines,
+            freq.len(),
+            freq.duplicates,
+            freq.skipped,
+            freq.max_total
+        );
+    }
     println!("{}", summary_line(&report));
     let evaluated = report
         .steps
