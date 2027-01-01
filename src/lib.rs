@@ -35,6 +35,7 @@ pub mod polyglot;
 pub mod profile;
 pub mod san;
 pub mod sha256;
+pub mod shard_audit;
 pub mod shard_ban;
 pub mod shard_collect;
 pub mod shard_grid;
