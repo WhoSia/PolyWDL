@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use polywdl::movegen::{Move, Position};
-use polywdl::polyglot::square_name;
 use polywdl::sha256::sha256_hex;
 
 const TOTAL: usize = 6996;
@@ -28,15 +27,12 @@ impl Rng {
 }
 
 fn uci(mv: Move) -> String {
-    format!("{}{}", square_name(mv.from), square_name(mv.to))
+    mv.to_uci()
 }
 
-/// Non-promotion legal moves (promotions are left out of the fixture).
+/// All legal moves, promotions included.
 fn plain_moves(pos: &Position) -> Vec<Move> {
     pos.legal_moves()
-        .into_iter()
-        .filter(|m| m.promo == 0)
-        .collect()
 }
 
 /// `TOTAL` distinct positions, each reached at ply 2..=29, with two legal PVs.
