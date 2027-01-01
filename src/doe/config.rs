@@ -4,6 +4,10 @@
 //! the transposition DAG times the expected number of new entries `B` per
 //! evaluation, divided by the expected Stockfish evaluation cost `C`, with an
 //! optional per-ply discount `gamma` (1.0 = off).
+//!
+//! The opt-in `freq-novelty` mode ([`Mode::FreqNovelty`]) multiplies that
+//! priority by a real-game frequency factor and a novelty bonus (see
+//! [`DoeConfig::score`]); the default `doe` mode keeps the formula above.
 
 use crate::weighting::WeightConfig;
 
@@ -42,6 +46,48 @@ impl Order {
     }
 }
 
+/// Frontier scoring mode: the v0.9 DOE priority, or the opt-in frequency +
+/// novelty blend (`--mode freq-novelty`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Doe,
+    FreqNovelty,
+}
+
+impl Mode {
+    pub fn parse(text: &str) -> Result<Mode, String> {
+        match text.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "doe" => Ok(Mode::Doe),
+            "freq-novelty" => Ok(Mode::FreqNovelty),
+            other => Err(format!(
+                "unknown mode '{other}' (expected doe or freq-novelty)"
+            )),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Doe => "doe",
+            Mode::FreqNovelty => "freq-novelty",
+        }
+    }
+}
+
+/// Signals of one frontier node for the freq-novelty score, all in `[0, 1]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NodeSignal {
+    /// A frequency table is loaded (the global switch of the frequency terms).
+    pub freq_loaded: bool,
+    /// The node has a frequency record (`total(v) > 0`).
+    pub has_freq: bool,
+    /// `ln(1+total(v)) / ln(1+max_total)` from the frequency table.
+    pub pop: f64,
+    /// The eval record keeps >= 2 moves after weighting (not single-move).
+    pub branch: bool,
+    /// Max over incoming edges of `|q(m|p) - h(m|p)|` (book vs human share).
+    pub mismatch: f64,
+}
+
 /// Settings of one `plan-doe` run. `Default` is the v0.2 production weighting
 /// (tau 1.0, Δu ≤ 5, Δcp ≤ 150, MultiPV 5, max_ply 30) at depth 14.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +106,12 @@ pub struct DoeConfig {
     /// Explicit `C` override (relative or absolute cost; `None` = bench).
     pub c_override: Option<f64>,
     pub order: Order,
+    /// `doe` (default) or the opt-in `freq-novelty` blend.
+    pub mode: Mode,
+    /// Frequency blend in `[0, 1]`: `F = (1 - alpha) + alpha * popularity`.
+    pub freq_alpha: f64,
+    /// Novelty bonus weight: `N = 1 + lambda * (branch + mismatch + unexplored) / 3`.
+    pub novelty_lambda: f64,
 }
 
 impl Default for DoeConfig {
@@ -75,6 +127,9 @@ impl Default for DoeConfig {
             gamma: DEFAULT_GAMMA,
             c_override: None,
             order: Order::Doe,
+            mode: Mode::Doe,
+            freq_alpha: 0.5,
+            novelty_lambda: 1.0,
         }
     }
 }
@@ -108,6 +163,18 @@ impl DoeConfig {
         if self.c_override.is_some_and(|c| c <= 0.0 || c.is_nan()) {
             return Err("c must be > 0".to_string());
         }
+        if self.mode == Mode::FreqNovelty && self.order == Order::Bfs {
+            return Err("mode freq-novelty needs order doe (bfs is the -ply baseline)".to_string());
+        }
+        if !(0.0..=1.0).contains(&self.freq_alpha) {
+            return Err(format!("alpha must be in [0, 1] (got {})", self.freq_alpha));
+        }
+        if self.novelty_lambda < 0.0 || !self.novelty_lambda.is_finite() {
+            return Err(format!(
+                "lambda must be >= 0 and finite (got {})",
+                self.novelty_lambda
+            ));
+        }
         Ok(())
     }
 
@@ -117,6 +184,32 @@ impl DoeConfig {
             Order::Bfs => -(ply as f64),
             Order::Doe => r_dag * self.b_hat * self.gamma.powi(ply as i32) / self.cost(),
         }
+    }
+
+    /// Frequency factor `(1 - alpha) + alpha * popularity`; 1 when no table is
+    /// loaded or outside `freq-novelty` mode. An unseen node has popularity 0.
+    pub fn freq_factor(&self, s: &NodeSignal) -> f64 {
+        if self.mode != Mode::FreqNovelty || !s.freq_loaded {
+            return 1.0;
+        }
+        (1.0 - self.freq_alpha) + self.freq_alpha * s.pop
+    }
+
+    /// Novelty bonus `1 + lambda * (branch + mismatch + unexplored) / 3`.
+    pub fn novelty_factor(&self, s: &NodeSignal) -> f64 {
+        if self.mode != Mode::FreqNovelty {
+            return 1.0;
+        }
+        let unexplored = s.freq_loaded && !s.has_freq;
+        let parts = f64::from(u8::from(s.branch) + u8::from(unexplored)) + s.mismatch;
+        1.0 + self.novelty_lambda * (parts / 3.0)
+    }
+
+    /// Priority of one frontier node: [`DoeConfig::priority`] times the
+    /// freq-novelty factors. Both factors are 1.0 in the default `doe` mode,
+    /// so its score is the v0.9 priority unchanged.
+    pub fn score(&self, r_dag: f64, ply: u32, s: &NodeSignal) -> f64 {
+        self.priority(r_dag, ply) * self.freq_factor(s) * self.novelty_factor(s)
     }
 }
 
