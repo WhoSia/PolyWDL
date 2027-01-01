@@ -9,6 +9,7 @@ mod cli_book;
 mod cli_coverage;
 mod cli_doe;
 mod cli_grid_audit;
+mod cli_inspect;
 mod cli_openings;
 mod cli_shards;
 mod cli_sources_json;
@@ -55,6 +56,7 @@ USAGE:
         [build-book tuning flags]
     polywdl tiers [--json]
     polywdl book-diff OLD.bin NEW.bin [--json <OUT.json>]
+    polywdl book-inspect BOOK.bin --fen <FEN> [--json <OUT.json>]
     polywdl book-report BOOK.bin [--eval EVAL.jsonl] [--factors 0.5,2.0] [--json <OUT.json>]
     polywdl build-book --shards <ROOT> [--shards <ROOT>...] -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior] [--require-spot-check]
@@ -116,6 +118,7 @@ fn main() -> ExitCode {
         "tiers" => cli_doe::cmd_tiers(&args[1..]),
         "grid-audit" => cli_grid_audit::cmd_grid_audit(&args[1..]),
         "book-diff" => cli_book::cmd_book_diff(&args[1..]),
+        "book-inspect" => cli_inspect::cmd_book_inspect(&args[1..]),
         "book-report" => cli_book::cmd_book_report(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
