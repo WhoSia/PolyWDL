@@ -69,6 +69,21 @@ fn opposite(c: Color) -> Color {
     }
 }
 
+impl Move {
+    /// Standard UCI text: `e2e4`, or `e7e8q` with the promotion letter.
+    pub fn to_uci(self) -> String {
+        let mut s = format!("{}{}", square_name(self.from), square_name(self.to));
+        match self.promo as u16 {
+            PROMO_KNIGHT => s.push('n'),
+            PROMO_BISHOP => s.push('b'),
+            PROMO_ROOK => s.push('r'),
+            PROMO_QUEEN => s.push('q'),
+            _ => {}
+        }
+        s
+    }
+}
+
 fn promo_kind(code: u8) -> Option<PieceKind> {
     match code as u16 {
         PROMO_KNIGHT => Some(PieceKind::Knight),
