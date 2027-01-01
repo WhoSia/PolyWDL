@@ -162,3 +162,71 @@ because 60 plies of the 100 are already gone.
   book. With one entry per key (weight 65,000) the choice is deterministic; with several
   equal weights the move is random.
 
+## 4. Could endgames go into a `.bin`? Numbers
+
+### 4.1 Exact enumeration of the small sets
+
+Every raw (not symmetry-reduced) legal position of the five 3-piece endings was
+enumerated with python-chess, both sides to move, and every legal move counted; a `.bin`
+entry is 16 bytes:
+
+| Material | Positions | Legal moves | `.bin`, all moves | `.bin`, one move per position |
+|---|---:|---:|---:|---:|
+| KPvK | 331,352 | 2,248,834 | 36.0 MB | 5.30 MB |
+| KQvK | 368,452 | 4,891,672 | 78.3 MB | 5.90 MB |
+| KRvK | 399,112 | 4,469,208 | 71.5 MB | 6.39 MB |
+| KBvK | 417,228 | 3,969,168 | 63.5 MB | 6.68 MB |
+| KNvK | 429,440 | 3,543,432 | 56.7 MB | 6.87 MB |
+| **all 3-piece** | **1,945,584** | **19,123,314** | **306.0 MB** | **31.1 MB** |
+
+KBvK and KNvK are dead draws (no book needed); the three meaningful 3-piece endings
+(KPvK, KQvK, KRvK) are 1,098,916 positions, 11,609,714 moves, 185.8 MB.
+
+### 4.2 Scaling to 4-7 pieces
+
+NULP (number of unique legal positions, symmetry-reduced; kirill-kryukov.com/chess/nulp)
+gives the state space: 3 men 368,079; 4 men 125,246,598; 5 men 25,912,594,054; 6 men
+3,787,154,440,416; 7 men 423,836,835,667,331. A Polyglot key is a raw board hash and
+cannot use board symmetry — measured raw/NULP at 3 pieces is 5.29 (1,945,584 / 368,079).
+Average legal moves in random legal positions (sampled, 2,000 each): 3 men 9.72 (exact
+9.83), 4 men 12.63, 5 men 14.75, 6 men 16.34, 7 men 17.75.
+
+| Pieces | Raw positions (est.) | 16 B × 1 entry/position | 16 B × all legal moves |
+|---|---:|---:|---:|
+| 3 | 1,945,584 (exact) | 29.7 MiB | 291.8 MiB (exact) |
+| 4 | ≈ 6.6 × 10^8 | 9.9 GiB | 125 GiB |
+| 5 | ≈ 1.37 × 10^11 | 2.0 TiB | 29.4 TiB |
+| 6 | ≈ 2.0 × 10^13 | 291 TiB | 4.6 PiB |
+| 7 | ≈ 2.24 × 10^15 | 31.8 PiB | 565 PiB |
+
+Reference points: Syzygy itself is 939 MiB (3-5), 149.2 GiB (6), 16.7 TiB (7); the
+7-piece one-entry book is ≈ 1,950× the 7-piece tablebase, the all-moves book ≈ 34,600×.
+Per ending: an average 4-piece ending is ~4.2 M unique positions (~22 M raw) → ~4.5 GB
+with all moves, ~0.35 GB with one; an average 5-piece ending is ~236 M unique (~1.2 B
+raw) → ~294 GB with all moves, ~20 GB with one; an average 7-piece ending is ~424 B
+unique → ~36 TB just for one entry per position.
+
+### 4.3 Zobrist collisions
+
+A 64-bit key collides by birthday: for E distinct positions the probability of at least
+one collision is ≈ E² / 2⁶⁵ — 10⁻⁷ at 1.95 M (all 3-piece), 1.3 × 10⁻⁵ at 22 M (one
+4-piece ending), 2.7 % at 10⁹, 4.1 % at 1.25 × 10⁹ (one 5-piece ending), and practically
+certain beyond ~10¹⁰. Measured: the 1,945,584 three-piece positions have 1,945,584
+distinct keys (no duplicates), and none of them equals any of the 277,015 unique keys of
+the reachability-closed GMopenings book (316,555 entries). Readers validate the book move
+(cutechess warns and ignores an illegal one), so a collision usually surfaces as an
+ignored move; the residual risk is a colliding key that happens to be a legal move in the
+other position, which no reader can detect. A book layer should stay well below 10⁹
+positions, or store the full position instead of a 64-bit hash.
+
+### 4.4 The three options
+
+- **A. Whole 7-piece Syzygy as `.bin` — impossible.** ≥ 31.8 PiB for one move per
+  position, no DTZ or rule50 field, no consumer that could load it.
+- **B. A subset of popular 3-5 piece / bridge endings in `.bin` — 3-piece only.** The
+  complete 3-piece layer is 306 MB (all moves) or 31 MB (one each). 4-piece is ~125 GiB
+  all moves (≈ 10 GiB one move each) — too big for a repository download; 5-piece is
+  out of reach (2-29 TiB). WDL-only weights are not safe for deep endings (section 5).
+- **C. Two-layer runtime — recommended.** PolyWDL `.bin` for the opening; Syzygy
+  (engine probe or Lichess API) for the endgame.
+
