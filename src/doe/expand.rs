@@ -2,13 +2,16 @@
 //! position, weight its eval record, emit its kept entries and push the
 //! children through the transposition DAG (reach merge, no re-evaluation).
 
-use crate::doe::config::DoeConfig;
+use std::collections::HashSet;
+
+use crate::doe::config::{DoeConfig, Mode};
 use crate::doe::dag::{ChildEdge, DagNode, NodeStatus, ReachDag};
 use crate::doe::evalmap::EvalMap;
+use crate::doe::freq::FreqTable;
 use crate::doe::heap::{DoeHeap, FrontierItem};
 use crate::fen::Fen;
 use crate::movegen::Position;
-use crate::weighting::assign_weights;
+use crate::weighting::{assign_weights, WeightConfig};
 use crate::zobrist::START_POSITION_KEY;
 
 /// Why a position is listed in the plan.
@@ -64,6 +67,12 @@ pub struct PlanSummary {
     /// Reach probability mass located at each ply.
     pub reach_by_ply: Vec<f64>,
     pub budget_exhausted: bool,
+    /// Frequency table records loaded (0 in the default `doe` mode).
+    pub freq_records: usize,
+    /// DAG nodes that have a frequency record.
+    pub freq_nodes: usize,
+    /// Expanded nodes whose weighted eval record keeps >= 2 moves.
+    pub branch_nodes: usize,
 }
 
 impl PlanSummary {
@@ -97,8 +106,22 @@ pub struct PlanReport {
 
 /// Run the expansion and return the report together with the final DAG.
 pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), String> {
+    expand_with(map, cfg, &FreqTable::default())
+}
+
+/// `expand` with a real-game frequency table (used by `--mode freq-novelty`).
+pub fn expand_with(
+    map: &EvalMap,
+    cfg: &DoeConfig,
+    freq: &FreqTable,
+) -> Result<(PlanReport, ReachDag), String> {
     cfg.validate()?;
+    let novel = cfg.mode == Mode::FreqNovelty;
     let mut dag = ReachDag::new();
+    if novel {
+        dag.freq = freq.clone();
+        dag.branches = branch_keys(map, &cfg.weight);
+    }
     let mut heap = DoeHeap::new();
     heap.push(dag.insert_root(START_POSITION_KEY, cfg));
     dag.set_fen(START_POSITION_KEY, Position::start().to_fen_fields());
@@ -164,7 +187,13 @@ pub fn expand(map: &EvalMap, cfg: &DoeConfig) -> Result<(PlanReport, ReachDag), 
             entries,
         });
         for e in &edges {
-            dag.add_edge(e.key, child_ply, r_dag * e.q, &mut heap, cfg);
+            let mismatch = if novel {
+                freq.move_share(item.key, e.mv)
+                    .map_or(0.0, |h| (e.q - h).abs())
+            } else {
+                0.0
+            };
+            dag.add_edge(e.key, child_ply, r_dag * e.q, mismatch, &mut heap, cfg);
         }
     }
     let pending = pending_items(&mut dag, &mut heap, cfg);
@@ -219,6 +248,29 @@ pub fn run_plan(map: &EvalMap, cfg: &DoeConfig) -> Result<PlanReport, String> {
     expand(map, cfg).map(|(report, _)| report)
 }
 
+/// The plan only, with the frequency table of `--mode freq-novelty`.
+pub fn run_plan_with(
+    map: &EvalMap,
+    cfg: &DoeConfig,
+    freq: &FreqTable,
+) -> Result<PlanReport, String> {
+    expand_with(map, cfg, freq).map(|(report, _)| report)
+}
+
+/// Keys whose weighted eval record keeps >= 2 moves (the branch hot spots).
+fn branch_keys(map: &EvalMap, weight: &WeightConfig) -> HashSet<u64> {
+    map.records
+        .iter()
+        .filter(|(_, rec)| {
+            assign_weights(rec.material, &rec.candidates, weight)
+                .moves
+                .len()
+                >= 2
+        })
+        .map(|(&key, _)| key)
+        .collect()
+}
+
 struct Counts {
     evaluated: usize,
     entries_emitted: usize,
@@ -231,6 +283,7 @@ struct Counts {
 /// Frontier nodes and `no_record` leaves, highest priority first.
 fn pending_items(dag: &mut ReachDag, heap: &mut DoeHeap, cfg: &DoeConfig) -> Vec<FrontierItem> {
     let mut items: Vec<FrontierItem> = Vec::new();
+    let freq_loaded = !dag.freq.is_empty();
     while let Some(item) = heap.pop() {
         // build-book pass 2 never expands a position at max_ply, so evaluating
         // one yields no entry; a node there is not a frontier task.
@@ -240,7 +293,7 @@ fn pending_items(dag: &mut ReachDag, heap: &mut DoeHeap, cfg: &DoeConfig) -> Vec
     }
     for node in dag.nodes.values() {
         if node.status == NodeStatus::Leaf && node.no_record && node.ply < cfg.max_ply {
-            items.push(ReachDag::snapshot(node, cfg));
+            items.push(ReachDag::snapshot(node, cfg, freq_loaded));
         }
     }
     items.sort_by(|a, b| b.cmp(a));
@@ -255,8 +308,16 @@ fn summarize(dag: &ReachDag, cfg: &DoeConfig, c: Counts) -> PlanSummary {
     let mut frontier_nodes = 0usize;
     let mut no_record_leaves = 0usize;
     let mut max_ply_reached = 0u32;
+    let mut freq_nodes = 0usize;
+    let mut branch_nodes = 0usize;
     for node in &nodes {
         max_ply_seen = max_ply_seen.max(node.ply);
+        if node.freq_total > 0 {
+            freq_nodes += 1;
+        }
+        if node.branch && node.status == NodeStatus::Expanded {
+            branch_nodes += 1;
+        }
         match node.status {
             NodeStatus::Frontier => frontier_nodes += 1,
             NodeStatus::Expanded => max_ply_reached = max_ply_reached.max(node.ply),
@@ -293,5 +354,8 @@ fn summarize(dag: &ReachDag, cfg: &DoeConfig, c: Counts) -> PlanSummary {
         expected_book_ply,
         reach_by_ply,
         budget_exhausted: c.budget_exhausted,
+        freq_records: dag.freq.records.len(),
+        freq_nodes,
+        branch_nodes,
     }
 }
