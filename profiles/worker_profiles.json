@@ -1,0 +1,34 @@
+{
+  "schema": "polywdl.workers.v1",
+  "note": "Worker routing presets read by scripts/run_laptop_worker.ps1 (-Profile server|laptop|both). max_threads, hash_mb and default_limit are caps for one lease; work_root is relative to the user's home; resume_safe means the same result file is appended to and resumed after a pause.",
+  "profiles": {
+    "server": {
+      "label": "Server PC: dedicated, mains power",
+      "max_threads": 8,
+      "hash_mb": 512,
+      "default_limit": 200,
+      "work_root": "Documents/PolyWDL_DATA",
+      "resume_safe": true
+    },
+    "laptop": {
+      "label": "Laptop: 1-2 threads, small lease, thermal and battery headroom",
+      "max_threads": 2,
+      "hash_mb": 64,
+      "default_limit": 40,
+      "work_root": "Documents/PolyWDL_DATA",
+      "resume_safe": true
+    },
+    "both": {
+      "label": "Both machines on one todo: laptop caps on this machine, server route for the server",
+      "max_threads": 2,
+      "hash_mb": 64,
+      "default_limit": 40,
+      "work_root": "Documents/PolyWDL_DATA",
+      "resume_safe": true,
+      "routes": {
+        "server": {"max_threads": 8, "hash_mb": 512, "default_limit": 200},
+        "laptop": {"max_threads": 2, "hash_mb": 64, "default_limit": 40}
+      }
+    }
+  }
+}
