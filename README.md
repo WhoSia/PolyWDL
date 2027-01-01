@@ -274,7 +274,8 @@ python3 scripts/test_bench_vs_gmopenings.py
 python3 scripts/test_make_freq_table.py
 ```
 
-## License
+## License and data
 
-Licensed under the Apache License, Version 2.0 (see LICENSE). The Lichess
-open database used for v0.2 builds is CC0.
+Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
+The Lichess open databases used for builds are CC0; the Polyglot book format
+is the public `hgm.nubati.net/book_format.html` specification.
