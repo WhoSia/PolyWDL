@@ -1,0 +1,46 @@
+{
+  "schema": "polywdl.deep_profiles.v1",
+  "note": "Deep-expansion recipes beyond the opening boundary (max_ply 30). Each one is the tier-s rule with only max_ply changed, so the existing CLI reproduces it: build-book evals.jsonl -o book.bin --profile tier-s --max-ply 40 (plan-doe takes the same two flags). Sizes are planning envelopes, not measured builds: growth per extra ply is mean_kept x (1 - transposition dedup), with mean_kept 1.602 measured for tier-s on the Q300 5,573-eval set (preset expectation 1.692) and dedup assumed 0-30% (30% = low end, 0% = high end).",
+  "eval_seconds_per_position": 0.7398,
+  "eval_seconds_source": "Q300 15-shard server run, SF19 depth 14, wall clock (docs/FRONTIER_TASKS_V0_9_3.md)",
+  "profiles": [
+    {
+      "name": "deep-40",
+      "label": "Deep 40: midgame entry, 10 plies past the opening boundary",
+      "base_profile": "tier-s",
+      "wdl_model": "sf19",
+      "tau": 1.0,
+      "cutoff_delta_u": 1.5,
+      "cutoff_delta_cp": 150,
+      "top_k": 2,
+      "multipv": 5,
+      "max_ply": 40,
+      "eval_depth": 14,
+      "flags": ["--profile", "tier-s", "--max-ply", "40"],
+      "extra_plies": 10,
+      "growth_multiplier": [3.1, 111.3],
+      "from_q300_book_positions": [8129, 287796],
+      "from_q300_wall_hours": [1.7, 59.1],
+      "from_tier_s_target_positions": [927742, 32843326]
+    },
+    {
+      "name": "deep-50",
+      "label": "Deep 50: late-middlegame boundary, 20 plies past the opening boundary (budgeted waves only)",
+      "base_profile": "tier-s",
+      "wdl_model": "sf19",
+      "tau": 1.0,
+      "cutoff_delta_u": 1.5,
+      "cutoff_delta_cp": 150,
+      "top_k": 2,
+      "multipv": 5,
+      "max_ply": 50,
+      "eval_depth": 14,
+      "flags": ["--profile", "tier-s", "--max-ply", "50"],
+      "extra_plies": 20,
+      "growth_multiplier": [9.9, 12395.1],
+      "from_q300_book_positions": [25566, 32041348],
+      "from_q300_wall_hours": [5.3, 6584.5],
+      "from_tier_s_target_positions": [2917649, 3656556184]
+    }
+  ]
+}
