@@ -54,6 +54,8 @@ USAGE:
         [--max-evals N] [--max-tasks N] [--tasks <TASKS.jsonl>] [--profile <NAME>]
         [build-book tuning flags]
     polywdl tiers [--json]
+    polywdl book-diff OLD.bin NEW.bin [--json <OUT.json>]
+    polywdl book-report BOOK.bin [--eval EVAL.jsonl] [--factors 0.5,2.0] [--json <OUT.json>]
     polywdl build-book --shards <ROOT> [--shards <ROOT>...] -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior] [--require-spot-check]
         [--quarantine-contributor]
