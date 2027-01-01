@@ -112,3 +112,53 @@ fn frequency_weighting_moves_a_frequent_child_to_the_top() {
     );
 }
 
+#[test]
+fn branch_novelty_boosts_a_multi_move_frontier_node() {
+    // Root: e2e4 30 / d2d4 20. After e2e4 the record is single-move; after
+    // d2d4 two moves are kept, so d2d4 is the branching hot spot.
+    let e4_fen = Position::start().apply_uci("e2e4").unwrap().to_fen_fields();
+    let d4_fen = Position::start().apply_uci("d2d4").unwrap().to_fen_fields();
+    let e4_line = format!(
+        "{{\"fen\":\"{e4_fen}\",\"evals\":[{{\"pvs\":[{{\"line\":\"e7e5\",\"cp\":0}}],\"depth\":14}}]}}"
+    );
+    let d4_line = format!(
+        "{{\"fen\":\"{d4_fen}\",\"evals\":[{{\"pvs\":[{{\"line\":\"d7d5\",\"cp\":0}},{{\"line\":\"g8f6\",\"cp\":-10}}],\"depth\":14}}]}}"
+    );
+    let jsonl = format!(
+        "{}\n{e4_line}\n{d4_line}\n",
+        record(&[("e2e4", 30), ("d2d4", 20)])
+    );
+    let map = load(jsonl.as_bytes(), 5).unwrap();
+    let e4 = key_after("e2e4");
+    let d4 = key_after("d2d4");
+    let plain = run_plan(&map, &DoeConfig::default()).unwrap();
+    assert!(
+        plain.steps.iter().position(|s| s.key == e4).unwrap()
+            < plain.steps.iter().position(|s| s.key == d4).unwrap()
+    );
+    let cfg = DoeConfig {
+        mode: Mode::FreqNovelty,
+        novelty_lambda: 6.0,
+        ..DoeConfig::default()
+    };
+    let report = run_plan_with(&map, &cfg, &FreqTable::default()).unwrap();
+    assert_eq!(
+        report.summary.branch_nodes, 2,
+        "the root and the d4 node branch"
+    );
+    let evaluated: Vec<u64> = report
+        .steps
+        .iter()
+        .filter(|s| s.status == polywdl::doe::expand::StepStatus::Evaluated)
+        .map(|s| s.key)
+        .collect();
+    assert_eq!(evaluated[0], START_POSITION_KEY);
+    assert_eq!(
+        evaluated[1], d4,
+        "the non-single-move node is explored first"
+    );
+    let d4_step = report.steps.iter().find(|s| s.key == d4).unwrap();
+    let base = cfg.priority(d4_step.r_dag, d4_step.ply);
+    assert!((d4_step.priority - base * 3.0).abs() <= base * 1e-12);
+}
+
