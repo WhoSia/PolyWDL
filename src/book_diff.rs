@@ -84,10 +84,18 @@ pub fn diff(old: &[Entry], new: &[Entry]) -> BookDiff {
     };
     let mut tv_sum = 0.0;
     for (key, new_moves) in &b {
-        let Some(old_moves) = a.get(key) else { continue };
+        let Some(old_moves) = a.get(key) else {
+            continue;
+        };
         d.common_positions += 1;
-        d.added_moves += new_moves.keys().filter(|m| !old_moves.contains_key(m)).count();
-        d.removed_moves += old_moves.keys().filter(|m| !new_moves.contains_key(m)).count();
+        d.added_moves += new_moves
+            .keys()
+            .filter(|m| !old_moves.contains_key(m))
+            .count();
+        d.removed_moves += old_moves
+            .keys()
+            .filter(|m| !new_moves.contains_key(m))
+            .count();
         d.top_move_changed += usize::from(top_move(old_moves) != top_move(new_moves));
         let tv = total_variation(old_moves, new_moves);
         tv_sum += tv;
