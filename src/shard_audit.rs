@@ -1,0 +1,40 @@
+//! Preflight and post-build audit of grid roots (`polywdl grid-audit`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use crate::book::read_book_bytes;
+use crate::build::{build_book_from_jsonl, BuildConfig};
+use crate::json_fields::int;
+use crate::sha256::sha256_hex;
+use crate::shard_manifest::{files, Grid};
+
+/// One manifest shard and the keys of its tasks.
+pub struct ShardAudit {
+    pub id: String,
+    pub keys: Vec<u64>,
+}
+
+/// What one grid root declares and what has a verification receipt.
+pub struct RootAudit {
+    pub index: usize,
+    pub engine: (String, String),
+    /// Shards listed in the manifest.
+    pub declared: usize,
+    /// Manifest shards that have a receipt in `grid/verified/`.
+    pub receipts: usize,
+    /// Manifest shards without a receipt.
+    pub missing: Vec<String>,
+    pub shards: Vec<ShardAudit>,
+    /// Lowest and highest task ply; 0 when the tasks carry no ply.
+    pub ply_min: i64,
+    pub ply_max: i64,
+    /// Tasks at `ply >= max_ply`: they can never add a book entry.
+    pub boundary: usize,
+}
+
+impl RootAudit {
+    pub fn tasks(&self) -> usize {
+        self.shards.iter().map(|s| s.keys.len()).sum()
+    }
+}
