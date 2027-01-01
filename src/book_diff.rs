@@ -98,3 +98,43 @@ pub fn diff(old: &[Entry], new: &[Entry]) -> BookDiff {
     }
     d
 }
+
+/// One-line summary used by the CLI.
+pub fn summary_line(d: &BookDiff) -> String {
+    format!(
+        "diff: old_positions={} new_positions={} common={} added_positions={} removed_positions={} \
+         added_moves={} removed_moves={} top_move_changed={} mean_tv={:.4} max_tv={:.4}",
+        d.old_positions,
+        d.new_positions,
+        d.common_positions,
+        d.added_positions,
+        d.removed_positions,
+        d.added_moves,
+        d.removed_moves,
+        d.top_move_changed,
+        d.mean_tv,
+        d.max_tv
+    )
+}
+
+/// JSON document (one object) of the comparison.
+pub fn diff_json(d: &BookDiff) -> String {
+    format!(
+        "{{\n  \"schema\": \"polywdl.bookdiff.v1\",\n  \"old_positions\": {},\n  \"new_positions\": {},\n  \
+         \"old_entries\": {},\n  \"new_entries\": {},\n  \"common_positions\": {},\n  \
+         \"added_positions\": {},\n  \"removed_positions\": {},\n  \"added_moves\": {},\n  \
+         \"removed_moves\": {},\n  \"top_move_changed\": {},\n  \"mean_tv\": {:.6},\n  \"max_tv\": {:.6}\n}}\n",
+        d.old_positions,
+        d.new_positions,
+        d.old_entries,
+        d.new_entries,
+        d.common_positions,
+        d.added_positions,
+        d.removed_positions,
+        d.added_moves,
+        d.removed_moves,
+        d.top_move_changed,
+        d.mean_tv,
+        d.max_tv
+    )
+}
