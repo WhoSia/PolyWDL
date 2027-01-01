@@ -58,3 +58,57 @@ fn default_doe_mode_is_identical_with_the_freq_plumbing() {
     assert_eq!(base, ignored);
 }
 
+#[test]
+fn frequency_weighting_moves_a_frequent_child_to_the_top() {
+    let map = load(fs::read(FIXTURE).unwrap().as_slice(), 5).unwrap();
+    let mut freq = FreqTable::default();
+    freq.records.insert(
+        START_POSITION_KEY,
+        FreqRecord {
+            total: 1000,
+            moves: None,
+        },
+    );
+    freq.records.insert(
+        D4_KEY,
+        FreqRecord {
+            total: 800,
+            moves: None,
+        },
+    );
+    freq.records.insert(
+        E4_KEY,
+        FreqRecord {
+            total: 1,
+            moves: None,
+        },
+    );
+    freq.max_total = 1000;
+    let cfg = DoeConfig {
+        max_evals: Some(8),
+        max_tasks: 20,
+        mode: Mode::FreqNovelty,
+        freq_alpha: 1.0,
+        novelty_lambda: 0.0,
+        ..DoeConfig::default()
+    };
+    let base = run_plan(&map, &DoeConfig::default()).unwrap();
+    let report = run_plan_with(&map, &cfg, &freq).unwrap();
+    assert_eq!(
+        base.steps[1].key, E4_KEY,
+        "plain DOE keeps the larger reach"
+    );
+    assert_eq!(report.steps[1].key, D4_KEY, "the frequent child wins now");
+    assert_eq!(report.summary.freq_records, 3);
+    assert!(report.summary.freq_nodes >= 3);
+    let d4 = &report.steps[1];
+    let pop = (1.0 + 800.0f64).ln() / (1.0 + 1000.0f64).ln();
+    let expect = cfg.priority(d4.r_dag, d4.ply) * pop;
+    assert!(
+        (d4.priority - expect).abs() <= expect * 1e-12,
+        "{} vs {}",
+        d4.priority,
+        expect
+    );
+}
+
