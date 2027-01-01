@@ -349,6 +349,16 @@ evaluations with each `--factors` value applied to tau (default 0.5 and 2.0);
 it does not change the default build. Factors must be 1 to 16 positive finite
 numbers, and any other input is refused with a reason.
 
+## v0.9.8: book-inspect
+
+```sh
+polywdl book-inspect book.bin --fen 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' --json entries.json
+```
+
+Lists the entries stored under the position's key. Each row gives the weight,
+its share of the total weight, and whether the move is legal there. A book
+stores no WDL, so none is printed.
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
