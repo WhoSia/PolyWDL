@@ -1,6 +1,6 @@
 [package]
 name = "polywdl"
-version = "0.9.4"
+version = "0.9.5"
 edition = "2021"
 rust-version = "1.88"
 description = "Stockfish WDL-weighted Polyglot (.bin) opening book builder and auditor"
