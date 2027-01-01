@@ -209,6 +209,27 @@ polywdl plan-doe evals.jsonl --profile tier-s --mode freq-novelty --freq gm.freq
     --tasks tasks50.jsonl --summary plan50.json
 ```
 
+## Honest limits
+
+- **The `.bin` stores relative move weights only** — no absolute WDL, no DTZ,
+  no 50-move clock and no repetition history. A position's key is the same
+  with or without a high halfmove clock, so endgame verdicts that depend on
+  the 50-move rule cannot be encoded faithfully.
+- **Endgames need Syzygy, not a `.bin`.** 7-piece Syzygy is 16.7 TiB; a
+  Polyglot endgame layer would be ~31.8 PiB at one move per position (565 PiB
+  with all legal moves). Use Syzygy `.rtbw/.rtbz` (3–5 pieces fit in 939 MiB,
+  6–7 via a probe/API) for endings and the `.bin` for openings and the
+  transition. Size math, collisions and format limits:
+  [`docs/SYZYGY_AND_POLYGLOT_BIN_20270101.md`](docs/SYZYGY_AND_POLYGLOT_BIN_20270101.md).
+- **The rolling deep-50 book is a laptop build** (SF19 depth 14, `tier-s`
+  rule, 14,689 positions). The Tier S/M/L targets (295k / 500k / 1.5M
+  positions) and the deep-40/deep-50 cost envelopes assume server-class
+  compute; see [`docs/DEEP_EXPANSION_V0_9_9.md`](docs/DEEP_EXPANSION_V0_9_9.md).
+- **Weights are model probabilities** under the SF19 WDL fit at the stored
+  evaluation — not measured game results, and not a win/draw/loss verdict.
+- **No shards or contributors are published yet**; the compute grid is
+  opt-in tooling only (`docs/CONTRIBUTING_COMPUTE.md`).
+
 ## Repository layout
 
 ```text
@@ -223,211 +244,35 @@ src/movegen.rs        legal move generation, position transitions, Polyglot move
 src/build.rs          build-book: pass 1 accumulate, pass 2 BFS prune, manifest
 src/sha256.rs         minimal SHA-256 (std only)
 src/main.rs           polywdl CLI
-src/doe/              v0.9 DOE planner (config, heap, dag, evalmap, expand, report, tier)
+src/doe/              v0.9 DOE planner: config, heap, dag, evalmap, expand, report, tier
+src/doe/freq.rs       v1.0 real-game frequency table for --mode freq-novelty
 src/cli_doe.rs        polywdl plan-doe / tiers CLI
-profiles/tier_profiles.json  published Tier S/M/L presets (polywdl.tiers.v1)
-profiles/worker_profiles.json  selectable worker routes server/laptop/both (polywdl.workers.v1)
-profiles/deep_profiles.json  deep-40/deep-50 recipes past max_ply 30 (polywdl.deep_profiles.v1)
-scripts/run_laptop_worker.ps1  dry-run-first laptop lease helper (profiles/worker_profiles.json)
-scripts/frontier_todo.py  plan-doe --tasks rows -> stockfish_todo rows
-tests/doe_diamond.rs  DOE diamond transposition integration tests
-tests/cli_plan_doe.rs CLI tests for plan-doe and tiers
-docs/V0_9_DOE_AND_TIERS.md      v0.9 guide (formula, CLI, presets)
-docs/DOE_DAG_V09_BENCHMARK.md   DOE vs BFS sweep, Tier vs GMopenings
-scripts/audit_book.py        book auditor (stdlib + optional python-chess BFS)
-scripts/test_audit_book.py   auditor unit tests
-scripts/verify_with_python_chess.py  Zobrist vector + reader cross-check
-scripts/make_move_vectors.py  regenerate fixtures/move_vectors.tsv (python-chess)
-scripts/make_build_fixture.py regenerate fixtures/lichess_v02_sample.jsonl
-fixtures/zobrist_vectors.tsv  28 python-chess hash vectors (EP, castling, ...)
-fixtures/move_vectors.tsv     49 python-chess move replay vectors (castling, EP, promotions, random games)
-fixtures/sample_eval.jsonl    tiny Lichess-schema eval fixture (build-sample)
-fixtures/lichess_v02_sample.jsonl  synthetic Lichess eval slice for build-book
-tests/roundtrip.rs    integration tests (vectors, CLI, book round-trip)
-tests/movegen_vectors.rs  move replay vectors through the Rust move generator
-tests/build_book.rs   CLI end-to-end tests for build-book
-docs/DESIGN_V0_1.md   design notes (math, format contract, v0.1)
-docs/BUILD_LICHESS_V0_2.md  v0.2 build guide, manifest schema, verification
-AGENTS.md             short router for coding agents
+profiles/tier_profiles.json      Tier S/M/L presets (polywdl.tiers.v1)
+profiles/worker_profiles.json    worker routes server/laptop/both (polywdl.workers.v1)
+profiles/deep_profiles.json      deep-40/deep-50 recipes (polywdl.deep_profiles.v1)
+profiles/engine_pins.json        Stockfish 19 SHA-256 pins
+scripts/audit_book.py            book auditor (stdlib + optional python-chess BFS)
+scripts/bench_vs_gmopenings.py   head-to-head benchmark against GMopenings.bin
+scripts/make_freq_table.py       Polyglot book / Lichess explorer cache -> freq JSONL
+scripts/run_laptop_worker.ps1    dry-run-first laptop lease helper
+scripts/frontier_todo.py         plan-doe --tasks rows -> stockfish todo rows
+scripts/verify_shard.py          shard verifier (grid contributors)
+data/laptop_frontier_status.json last uploaded laptop wave status
+fixtures/                        tiny eval, move, Zobrist and opening samples
+tests/                           Rust integration tests (DOE diamond, CLI, round-trip, ...)
+docs/                            design notes, per-version guides and benchmarks
 ```
 
-## v0.3: opening seeds, Stockfish plan and sidecar
+## Verify
 
 ```sh
-polywdl seed-openings fixtures/openings_sample.tsv -o queue.jsonl
-polywdl plan-stockfish fixtures/openings_sample.tsv --db eval.jsonl \
-    -o stockfish_todo.jsonl --reuse reuse.jsonl
-polywdl build-book reuse.jsonl -o book.bin --sidecar
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+python3 scripts/test_audit_book.py
+python3 scripts/test_bench_vs_gmopenings.py
+python3 scripts/test_make_freq_table.py
 ```
-
-See [`docs/SEED_AND_PLAN_V0_3.md`](docs/SEED_AND_PLAN_V0_3.md). Opening data:
-[`lichess-org/chess-openings`](https://github.com/lichess-org/chess-openings)
-(CC0-1.0).
-
-## v0.4: Stockfish runner and seed coverage
-
-```sh
-python3 scripts/run_stockfish_todo.py stockfish_todo.jsonl -o sf.jsonl --limit 20
-polywdl coverage a.tsv --db eval.jsonl --book book.bin -o coverage.jsonl
-```
-
-See [docs/RUNNER_AND_COVERAGE_V0_4.md](docs/RUNNER_AND_COVERAGE_V0_4.md) and
-the [MultiPV comparison](docs/MULTIPV_COMPARISON.md).
-
-## v0.6: compute grid (design and tools, not running)
-
-No shards are published and there are no contributors yet. See
-[docs/CONTRIBUTING_COMPUTE.md](docs/CONTRIBUTING_COMPUTE.md).
-
-## v0.7: build from verified shards
-
-```bash
-cargo build --release
-./target/release/polywdl build-book --shards . -o book.bin
-```
-
-Pinned Stockfish records only, by default. See `docs/BUILD_SOURCE_MODES.md`.
-No shards are published yet.
-
-## v0.8: closure, diagnostics, profiles and the GMopenings benchmark
-
-```sh
-polywdl close GMopenings.bin -o closed.bin --max-ply 30 --json closure.json
-polywdl book-stats book.bin --json stats.json
-polywdl build-book evals.jsonl -o book.bin --profile sharp
-python3 scripts/bench_vs_gmopenings.py book.bin --baseline GMopenings.bin
-```
-
-`close` drops unreachable keys and illegal moves, merges duplicate moves,
-rescales weight sums above 65,535 to 65,000 and is idempotent on a
-`build-book` result. `book-stats` reports branching, Shannon entropy and
-depth; `build-book` prints the same line plus `truncation:` reasons.
-Profiles: `balanced` (default), `sharp`, `wide`, `tournament`.
-See [docs/V0_8_CLOSURE_AND_PROFILES.md](docs/V0_8_CLOSURE_AND_PROFILES.md)
-and [docs/BENCH_VS_GMOPENINGS.md](docs/BENCH_VS_GMOPENINGS.md).
-
-## v0.9: drop-out expansion, DAG reach merge and the Tier presets
-
-```sh
-polywdl plan-doe evals.jsonl --max-evals 500 --max-tasks 20 -o plan.jsonl --summary summary.json
-polywdl plan-doe evals.jsonl --order bfs --max-evals 500
-polywdl plan-doe evals.jsonl --profile tier-s --max-evals 200
-polywdl tiers --json
-polywdl build-book evals.jsonl -o book.bin --profile tier-s
-```
-
-`plan-doe` orders the evaluation queue by `I(v) = R_dag(v) * B / C * gamma^ply`
-(reach in the transposition DAG, expected new entries, SF19 bench cost). A
-transposed key is created once and its reach merges from every path; an
-already evaluated key is never evaluated again (the delta propagates through
-its edges at cost 0). `--order bfs` is the layer baseline. `tier-s`, `tier-m`
-and `tier-l` are the Tier S/M/L presets (`profiles/tier_profiles.json`, the
-new `--top-k` cap), usable from `plan-doe` and from `build-book --profile`.
-See [docs/V0_9_DOE_AND_TIERS.md](docs/V0_9_DOE_AND_TIERS.md) and the measured
-benchmark [docs/DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md).
-
-## v0.9.1: spot-check and quarantine
-
-`polywdl spot-check` re-evaluates a drawn part of each submitted shard, and
-shard builds leave out what fails. It catches bulk fabrication, not a few
-targeted changes: see `docs/SPOT_CHECK.md`.
-
-## v0.9.2: merge the server's 15 shards
-
-On the machine that holds the verified grid (PowerShell, needs `git` and
-`cargo`; 15 shards, 5,573 positions, computed with the Windows sf_19 build):
-
-```powershell
-cd C:\POLYWDL\repo; git pull --ff-only; cargo run --release -- build-book --shards C:\POLYWDL\grid --source-mode pinned-only -o C:\POLYWDL\polywdl_sf19_15shards.bin
-```
-
-Do not re-plan that grid: its receipts name the current manifest. Do not add
-`--require-spot-check`: these shards have no audit, so all would be left out.
-Positions not reachable from the start position are dropped, so the book can
-hold fewer than 5,573.
-
-`--quarantine-contributor` and the planned effect of a stricter default are in
-`docs/SPOT_CHECK.md`.
-
-## v0.9.3: frontier tasks
-
-```sh
-polywdl plan-doe evals.jsonl --max-tasks 1500 --tasks tasks.jsonl --summary sum.json
-python3 scripts/plan_shards.py tasks.jsonl --root newgrid --depth 14 \
-    --engine-pins profiles/engine_pins.json --keep-order
-```
-
-`--tasks` writes the pending frontier of `plan-doe` as evaluation tasks
-(`key`, `fen`, `ply`, `r_dag`, `priority`). On the 15 server shards (5,573
-evaluations) only 2,585 positions (46.38%) reached the book; the frontier
-order reaches the same book from 2,585 evaluations (100.00%). See
-[docs/FRONTIER_TASKS_V0_9_3.md](docs/FRONTIER_TASKS_V0_9_3.md).
-
-## v0.9.4: the ply-30 boundary and ECO-less progress
-
-`plan-doe --max-evals` leaves out pending nodes at `ply == max_ply` (`build-book`
-never expands them, so their evaluation cannot add an entry), and
-`render_progress.py` accepts frontier tasks with an empty ECO code (bucket
-`-`) so a `--keep-order` frontier grid renders `grid/status.json` and
-`grid/PROGRESS.md`. Measured on the 6,996 frontier tasks (18 shards): every
-task entered the book and 110 previously unreachable records became reachable;
-see [docs/WAVE2_18SHARDS_V0_9_4.md](docs/WAVE2_18SHARDS_V0_9_4.md).
-
-## v0.9.5: auditing the grid roots before and after the merge
-
-```sh
-polywdl grid-audit --shards grid --shards wave2_grid --book book.bin
-```
-
-Per grid root it reports manifest shards, verification receipts, missing and
-quarantined shards, task count and the `ply` range; a missing or quarantined
-shard, duplicate task keys across roots, tasks at `ply >= max_ply` and
-unverified submissions are problems (exit status 2). With `--book` it rebuilds
-the same records and compares the `.bin` SHA-256 (`reproducible`), and reports
-per-root yield with a zero-yield warning per shard. See
-[docs/GRID_AUDIT_V0_9_5.md](docs/GRID_AUDIT_V0_9_5.md).
-
-## v0.9.6: book-diff and book-report
-
-```sh
-polywdl book-diff old.bin new.bin --json diff.json
-polywdl book-report book.bin --eval evals.jsonl --factors 0.5,2.0 --json report.json
-```
-
-`book-diff` matches positions by Zobrist key and moves by move code. The
-total-variation distance per common position is half the sum of absolute
-differences of the normalized move weights. `book-report` rebuilds the
-evaluations with each `--factors` value applied to tau (default 0.5 and 2.0);
-it does not change the default build. Factors must be 1 to 16 positive finite
-numbers, and any other input is refused with a reason.
-
-## v0.9.8: book-inspect
-
-```sh
-polywdl book-inspect book.bin --fen 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' --json entries.json
-```
-
-Lists the entries stored under the position's key. Each row gives the weight,
-its share of the total weight, and whether the move is legal there. A book
-stores no WDL, so none is printed.
-
-## v0.9.9: worker profiles and deep expansion
-
-```powershell
-# laptop lease: dry run first, -Run starts (profiles/worker_profiles.json)
-.\scripts\run_laptop_worker.ps1 -Profile laptop -Todo frontier40.todo.jsonl
-# deeper book past the opening boundary (profiles/deep_profiles.json)
-.\target\release\polywdl.exe build-book evals.jsonl -o book40.bin --profile tier-s --max-ply 40
-```
-
-`profiles/worker_profiles.json` defines the selectable worker routes `server`,
-`laptop` and `both` (thread cap, hash, lease size, `Documents/PolyWDL_DATA`,
-resume-safe) read by `scripts/run_laptop_worker.ps1`; see
-[docs/WORKER_PROFILES_V0_9_9.md](docs/WORKER_PROFILES_V0_9_9.md).
-`profiles/deep_profiles.json` publishes `deep-40` and `deep-50` (the `tier-s`
-rule with only `max_ply` moved, plus the cost envelope); see
-[docs/DEEP_EXPANSION_V0_9_9.md](docs/DEEP_EXPANSION_V0_9_9.md). The default
-`max_ply = 30` and the Tier S/M/L presets are unchanged.
 
 ## License
 
