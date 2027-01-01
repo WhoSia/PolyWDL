@@ -146,6 +146,35 @@ fn eval_budget_stops_the_run_and_lists_pending_tasks_in_priority_order() {
 }
 
 #[test]
+fn pending_tasks_never_pass_the_max_ply_boundary() {
+    let map = load(DIAMOND.as_bytes(), 5).unwrap();
+    let cfg = DoeConfig {
+        max_ply: 2,
+        max_evals: Some(3),
+        max_tasks: 100,
+        ..DoeConfig::default()
+    };
+    let report = polywdl::doe::expand::run_plan(&map, &cfg).unwrap();
+    assert_eq!(report.summary.evaluated, 3);
+    assert!(report.summary.budget_exhausted);
+    let pending: Vec<&PlanStep> = report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Pending)
+        .collect();
+    assert!(!pending.is_empty());
+    // A position at max_ply is never expanded by build-book pass 2, so it
+    // cannot become a book position and must not be listed as a task.
+    assert!(
+        pending.iter().all(|s| s.ply < 2),
+        "boundary node leaked: {:?}",
+        pending.iter().map(|s| s.ply).collect::<Vec<_>>()
+    );
+    assert_eq!(pending.len(), report.tasks.len());
+    assert!(report.tasks.iter().all(|t| t.ply < 2));
+}
+
+#[test]
 fn bfs_order_is_layerwise_and_every_run_is_deterministic() {
     let map = load(DIAMOND.as_bytes(), 5).unwrap();
     let cfg = DoeConfig {
