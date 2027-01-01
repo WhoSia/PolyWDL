@@ -311,6 +311,16 @@ evaluations) only 2,585 positions (46.38%) reached the book; the frontier
 order reaches the same book from 2,585 evaluations (100.00%). See
 [docs/FRONTIER_TASKS_V0_9_3.md](docs/FRONTIER_TASKS_V0_9_3.md).
 
+## v0.9.4: the ply-30 boundary and ECO-less progress
+
+`plan-doe --max-evals` leaves out pending nodes at `ply == max_ply` (`build-book`
+never expands them, so their evaluation cannot add an entry), and
+`render_progress.py` accepts frontier tasks with an empty ECO code (bucket
+`-`) so a `--keep-order` frontier grid renders `grid/status.json` and
+`grid/PROGRESS.md`. Measured on the 6,996 frontier tasks (18 shards): every
+task entered the book and 110 previously unreachable records became reachable;
+see [docs/WAVE2_18SHARDS_V0_9_4.md](docs/WAVE2_18SHARDS_V0_9_4.md).
+
 ## License
 
 **Not chosen yet.** No `LICENSE` file is included until the author picks
