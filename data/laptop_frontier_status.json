@@ -1,0 +1,11 @@
+﻿{
+    "updated_kst":  "2027-01-01T19:13:01+09:00",
+    "worker":  "laptop-sf19",
+    "wave":  55,
+    "max_ply":  50,
+    "max_depth":  45,
+    "positions":  10189,
+    "entries":  16534,
+    "bin_bytes":  264544,
+    "bin_sha256":  "aaaf2dc50ef23a1a94f1564d58d8e989e02c35b9784dc387dde83f76dd791e05"
+}
