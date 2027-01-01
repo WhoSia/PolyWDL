@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.4
+
+- `render_progress.py` counts frontier tasks without an ECO code (`eco: ""`)
+  in the `-` bucket instead of raising IndexError, so a `--keep-order`
+  frontier grid renders `grid/status.json` and `grid/PROGRESS.md`
+  (`docs/PROGRESS_SPEC.md`).
+- `plan-doe` no longer lists a pending task at `ply == max_ply`: `build-book`
+  pass 2 stops at `max_ply`, so evaluating such a task yields no entry. The
+  heap frontier now follows the same rule as no-record leaves.
+- Tests: frontier progress with an empty ECO (`test_grid_tools.py`), budget
+  boundary task exclusion (`tests/doe_diamond.rs`); the 18-shard Wave 2
+  measurement is in `docs/WAVE2_18SHARDS_V0_9_4.md`.
+
+Plain JSONL builds, the full (un-budgeted) frontier task list and the `.bin`
+format are unchanged.
+
 ## 0.9.3
 
 - `plan-doe --tasks <FILE>`: the pending frontier positions as task JSONL
