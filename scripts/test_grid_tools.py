@@ -81,6 +81,20 @@ class GridToolsTest(unittest.TestCase):
         self.assertEqual((status["total"]["submitted"], status["total"]["lichess_prior"]), (4, 1))
         self.assertIn("| C | `++++++++++++++++++++`", render_progress.markdown(status))
 
+    def test_progress_counts_frontier_tasks_without_eco(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            rows = [{"key": f"{i:016x}", "fen": "8/8/8/8/8/8/8/K6k w - -", "ply": 2 + i}
+                    for i in range(4)]
+            pin = {"name": "MockEngine", "version": "1", "sha256": ["0" * 64]}
+            params = {"depth": 14, "multipv": 5, "lichess_min_depth": 14, "lichess_min_mpv": 5}
+            manifest = plan_shards.write(root, rows, pin, params, keep_order=True)
+            self.assertEqual(manifest["shards"][0]["eco"], ["", ""])
+            status = render_progress.collect(root, grid.now())
+            self.assertEqual(status["total"]["unclaimed"], 4)
+            self.assertEqual(status["eco"]["-"]["unclaimed"], 4)
+            self.assertIn("| - |", render_progress.markdown(status))
+
 
 if __name__ == "__main__":
     unittest.main()
