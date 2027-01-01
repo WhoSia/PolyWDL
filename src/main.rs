@@ -5,6 +5,7 @@
 
 mod cli_audit;
 mod cli_audit_plan;
+mod cli_book;
 mod cli_coverage;
 mod cli_doe;
 mod cli_grid_audit;
@@ -112,6 +113,7 @@ fn main() -> ExitCode {
         "plan-doe" => cli_doe::cmd_plan_doe(&args[1..]),
         "tiers" => cli_doe::cmd_tiers(&args[1..]),
         "grid-audit" => cli_grid_audit::cmd_grid_audit(&args[1..]),
+        "book-diff" => cli_book::cmd_book_diff(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
