@@ -48,9 +48,11 @@ pub fn cmd_book_diff(args: &[String]) -> Result<(), String> {
 /// when tau is halved or doubled, rebuilt from the same evaluations.
 pub fn cmd_book_report(args: &[String]) -> Result<(), String> {
     let (mut book, mut eval, mut json) = (None, None, None);
+    let mut factors = DEFAULT_FACTORS.to_vec();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--factors" => factors = parse_factors(crate::next_arg(args, &mut i)?)?,
             "--eval" => eval = Some(crate::next_arg(args, &mut i)?.to_string()),
             "--json" => json = Some(crate::next_arg(args, &mut i)?.to_string()),
             other if other.starts_with('-') => return Err(format!("unknown argument '{other}'")),
@@ -68,7 +70,7 @@ pub fn cmd_book_report(args: &[String]) -> Result<(), String> {
         let text = String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
         let dist = eval_distribution(&text);
         print_distribution(&dist);
-        let rows = tau_sensitivity(text.as_bytes())?;
+        let rows = tau_sensitivity(text.as_bytes(), &factors)?;
         for (tau, d) in &rows {
             println!("sensitivity: tau={tau:.2} {}", diff_line(d));
         }
@@ -123,13 +125,38 @@ fn build(text: &[u8], cfg: &BuildConfig) -> Result<Vec<Entry>, String> {
     read_book_bytes(&out).map_err(|e| e.to_string())
 }
 
-/// Rebuild from the same evaluations with tau halved and doubled, and compare
+/// The tau multipliers of `book-report` unless `--factors` gives others.
+pub(crate) const DEFAULT_FACTORS: [f64; 2] = [0.5, 2.0];
+
+/// At most this many `--factors` values.
+const MAX_FACTORS: usize = 16;
+
+/// Comma-separated multipliers: finite, greater than 0, at most `MAX_FACTORS`.
+pub(crate) fn parse_factors(text: &str) -> Result<Vec<f64>, String> {
+    let mut out = Vec::new();
+    for part in text.split(',') {
+        let value: f64 = part
+            .trim()
+            .parse()
+            .map_err(|_| format!("--factors: '{part}' is not a number"))?;
+        if !value.is_finite() || value <= 0.0 {
+            return Err(format!("--factors: {value} must be finite and greater than 0"));
+        }
+        out.push(value);
+    }
+    if out.is_empty() || out.len() > MAX_FACTORS {
+        return Err(format!("--factors: give 1 to {MAX_FACTORS} values"));
+    }
+    Ok(out)
+}
+
+/// Rebuild from the same evaluations with tau times each factor, and compare
 /// each result with the default build.
-fn tau_sensitivity(text: &[u8]) -> Result<Vec<(f64, BookDiff)>, String> {
+fn tau_sensitivity(text: &[u8], factors: &[f64]) -> Result<Vec<(f64, BookDiff)>, String> {
     let base = build(text, &BuildConfig::default())?;
     let tau0 = BuildConfig::default().weight.tau;
     let mut rows = Vec::new();
-    for factor in [0.5, 2.0] {
+    for &factor in factors {
         let mut cfg = BuildConfig::default();
         cfg.weight.tau = tau0 * factor;
         rows.push((cfg.weight.tau, diff(&base, &build(text, &cfg)?)));
