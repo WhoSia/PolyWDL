@@ -127,3 +127,51 @@ fn report_book(
     }
     Ok(())
 }
+
+pub fn cmd_grid_audit(args: &[String]) -> Result<(), String> {
+    let (shards, cfg, book) = options(args)?;
+    let Some((input, mode)) = shards.load_audit()? else {
+        return Err("grid-audit needs --shards <ROOT>".to_string());
+    };
+    let audits = audit_roots(shards.roots(), i64::from(cfg.max_ply))?;
+    let report = &input.report;
+    let (mut problems, mut warnings): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    println!(
+        "grid-audit: roots={} mode={} engine={} {} max_ply={}",
+        audits.len(),
+        mode.name(),
+        report.engine.0,
+        report.engine.1,
+        cfg.max_ply
+    );
+    for a in &audits {
+        report_root(a, report, cfg.max_ply, &mut problems);
+    }
+    report_total(&audits, report, &mut problems);
+    if let Some(path) = &book {
+        report_book(
+            path,
+            &input.jsonl,
+            &audits,
+            &cfg,
+            &mut problems,
+            &mut warnings,
+        )?;
+    }
+    for w in &warnings {
+        println!("warning: {w}");
+    }
+    for p in &problems {
+        println!("problem: {p}");
+    }
+    println!(
+        "audit: problems={} warnings={}",
+        problems.len(),
+        warnings.len()
+    );
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("grid-audit: {} problem(s) found", problems.len()))
+    }
+}
