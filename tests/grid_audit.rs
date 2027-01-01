@@ -143,3 +143,29 @@ fn grid_audit_reports_roots_yield_and_reproducible_book() {
     let _ = fs::remove_file(&book);
 }
 
+#[test]
+fn grid_audit_flags_a_missing_shard_and_a_ply_at_the_boundary() {
+    let (_guard, dir) = temp_grid("missing");
+    let first = record(P, "", "e2e4", 14, 1000);
+    let second = in_shard(&record(P, "e2e4", "e7e5", 14, 1000), "s0002");
+    write_grid(
+        &dir,
+        &[
+            ("s0001", task_line(&first, Some(4)), vec![first.clone()]),
+            ("s0002", task_line(&second, Some(30)), vec![]),
+        ],
+    );
+    let out = run(&["grid-audit", "--shards", dir.to_str().unwrap()]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success());
+    for needle in [
+        "root 0: shards=2 receipts=1 missing=1 quarantined=0 tasks=2 ply=4..30 boundary=1",
+        "total: tasks=2 records=1 positions=1 duplicates=0 cross_root=0 unverified_submissions=0",
+        "problem: root 0: missing shards s0002",
+        "problem: root 0: 1 tasks at ply >= 30 (no book entry possible)",
+        "audit: problems=2 warnings=0",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in\n{stdout}");
+    }
+}
+
