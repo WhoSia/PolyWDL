@@ -4,11 +4,12 @@
 Rust core, a Python audit and verification harness, and a rolling,
 laptop-built book you can drop straight into any Polyglot-aware chess GUI.
 
-## Download the book
+## Download the books
 
 | File | Positions | Entries | Size | Depth | SHA-256 | Updated (KST) |
 |---|---:|---:|---:|---:|---|---|
 | [`laptop_deep50.bin`](https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin) | 14,689 | 23,757 | 380,112 B | 50 plies | `81552c5e74e0d9e771c34bd48e9446ef9faeb2e8e558a0398a3b5efdb8e71541` | 2027-01-01 21:42 |
+| [`polywdl_sf19_deep50_w66_20270102.bin`](https://github.com/WhoSia/PolyWDL/releases/download/server-deep50-w66-20270102/polywdl_sf19_deep50_w66_20270102.bin) | 20,094 | 31,251 | 500,016 B | 50 plies | `03c0cc666225771d597cc3148a9be7e323b27e167d6e41a21eb5fb892519355e` | 2027-01-02 03:14 |
 
 **One-click download:**
 <https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin>
@@ -40,6 +41,15 @@ Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/lapto
 - The book follows the `tier-s` rule (SF19 WDL, Δu ≤ 1.5, Δcp ≤ 150, top 2
   moves) with `max_ply = 50`: opening theory plus the transition into the
   middle game. Weights are move probabilities, not game counts.
+- **Server deep-50 snapshot (WAVE 66, non-rolling).** A second line built with the
+  same `tier-s` rule from the server eval set: the 12,569-position SF19 depth-14
+  grid set plus 19,675 new Stockfish 19 depth-14 wave evaluations (threads 1,
+  hash 128 MB) → 20,094 positions, 31,251 entries, 500,016 B, SHA-256
+  `03c0cc66…9355e`; `audit_book.py --strict` PASS. Release
+  [`server-deep50-w66-20270102`](https://github.com/WhoSia/PolyWDL/releases/tag/server-deep50-w66-20270102),
+  status [`data/server_deep50_status.json`](data/server_deep50_status.json), notes
+  [`docs/SERVER_DEEP50_W66_20270102.md`](docs/SERVER_DEEP50_W66_20270102.md);
+  `python3 scripts/verify_status.py <status.json> <book.bin>` checks it.
 
 ## 60-second setup
 
