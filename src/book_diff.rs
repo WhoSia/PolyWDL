@@ -50,3 +50,51 @@ pub fn total_variation(old: &BTreeMap<u16, u32>, new: &BTreeMap<u16, u32>) -> f6
 fn sum(moves: &BTreeMap<u16, u32>) -> u64 {
     moves.values().map(|&w| w as u64).sum()
 }
+
+/// What changed from the old book to the new one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BookDiff {
+    pub old_positions: usize,
+    pub new_positions: usize,
+    pub old_entries: usize,
+    pub new_entries: usize,
+    pub added_positions: usize,
+    pub removed_positions: usize,
+    pub common_positions: usize,
+    /// Moves that only the new book has, over the common positions.
+    pub added_moves: usize,
+    /// Moves that only the old book has, over the common positions.
+    pub removed_moves: usize,
+    pub top_move_changed: usize,
+    pub mean_tv: f64,
+    pub max_tv: f64,
+}
+
+/// Compare two books entry by entry.
+pub fn diff(old: &[Entry], new: &[Entry]) -> BookDiff {
+    let (a, b) = (table(old), table(new));
+    let mut d = BookDiff {
+        old_positions: a.len(),
+        new_positions: b.len(),
+        old_entries: old.len(),
+        new_entries: new.len(),
+        removed_positions: a.keys().filter(|k| !b.contains_key(k)).count(),
+        added_positions: b.keys().filter(|k| !a.contains_key(k)).count(),
+        ..BookDiff::default()
+    };
+    let mut tv_sum = 0.0;
+    for (key, new_moves) in &b {
+        let Some(old_moves) = a.get(key) else { continue };
+        d.common_positions += 1;
+        d.added_moves += new_moves.keys().filter(|m| !old_moves.contains_key(m)).count();
+        d.removed_moves += old_moves.keys().filter(|m| !new_moves.contains_key(m)).count();
+        d.top_move_changed += usize::from(top_move(old_moves) != top_move(new_moves));
+        let tv = total_variation(old_moves, new_moves);
+        tv_sum += tv;
+        d.max_tv = d.max_tv.max(tv);
+    }
+    if d.common_positions > 0 {
+        d.mean_tv = tv_sum / d.common_positions as f64;
+    }
+    d
+}
