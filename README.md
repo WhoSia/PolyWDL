@@ -361,6 +361,5 @@ stores no WDL, so none is printed.
 
 ## License
 
-**Not chosen yet.** No `LICENSE` file is included until the author picks
-MIT or Apache-2.0; until then, all rights are reserved. The Lichess open
-database used for v0.2 builds is CC0.
+Licensed under the Apache License, Version 2.0 (see LICENSE). The Lichess
+open database used for v0.2 builds is CC0.
