@@ -116,56 +116,32 @@ PolyGlot adapter) read the same file without changes.
 The best move is never dropped. The rounding remainder always goes to the
 best move; ties break on the lower move code.
 
-## Quick start
+## Build your own book
 
 ```sh
 cargo test
 cargo run --release -- wdl --cp 19 --material 78
 cargo run --release -- stats book.bin
 python3 scripts/audit_book.py book.bin
-python3 scripts/test_audit_book.py
-python3 scripts/verify_with_python_chess.py --book book.bin   # needs: pip install chess
-```
-
-Build a small book from Lichess-schema JSONL (v0.1 contract: no tree
-expansion, `.zst` decompressed upstream):
-
-```sh
-cargo run --release -- build-sample fixtures/sample_eval.jsonl -o sample.bin
-```
-
-Build the v0.2 production book — two-pass streaming, BFS pruning
-(`max_ply = 30`, 100% reachability, transpositions merged) and a
-deterministic manifest:
-
-```sh
 cargo run --release -- build-book fixtures/lichess_v02_sample.jsonl -o sample.bin
-python3 scripts/audit_book.py sample.bin --strict
+polywdl close GMopenings.bin -o closed.bin --max-ply 30
+polywdl book-stats book.bin --json stats.json
+polywdl book-inspect book.bin --fen 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 ```
 
-## Build a book from the Lichess eval database
-
-`polywdl build-book` reads plain JSONL from `stdin` (or a file), so
-`zstd -dc` pipes the CC0
+`polywdl build-book` reads plain JSONL from `stdin` (or a file), so `zstd -dc`
+pipes the CC0
 [`lichess_db_eval.jsonl.zst`](https://database.lichess.org/#evals) (22.55 GB)
 into it with no extra dependency:
 
 ```sh
-# Linux / macOS
 zstd -dc lichess_db_eval.jsonl.zst | polywdl build-book -o lichess_wdl.bin
-```
-
-```powershell
-# Windows PowerShell
-zstd -dc lichess_db_eval.jsonl.zst | .\target\release\polywdl.exe build-book -o lichess_wdl.bin
 ```
 
 Pass 1 keeps one node per accepted position in memory, so for the full
 22.55 GB stream add filters for your RAM budget (e.g. `--min-depth 24
 --min-knodes 200`); pass 2 always prunes to positions reachable from the
-start position, so the emitted book never contains an orphan key. See
-[`docs/BUILD_LICHESS_V0_2.md`](docs/BUILD_LICHESS_V0_2.md) for the options,
-algorithm, manifest schema and verification results.
+start position, so the emitted book never contains an orphan key.
 
 ## How the weights are computed
 
