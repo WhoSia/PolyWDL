@@ -138,3 +138,58 @@ pub fn diff_json(d: &BookDiff) -> String {
         d.max_tv
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e(key: u64, mv: u16, weight: u16) -> Entry {
+        Entry::new(key, mv, weight)
+    }
+
+    #[test]
+    fn identical_books_have_no_change() {
+        let book = vec![e(1, 10, 60), e(1, 11, 40), e(2, 12, 5)];
+        let d = diff(&book, &book);
+        assert_eq!(d.common_positions, 2);
+        assert_eq!(d.added_positions + d.removed_positions, 0);
+        assert_eq!(d.added_moves + d.removed_moves + d.top_move_changed, 0);
+        assert_eq!(d.mean_tv, 0.0);
+        assert_eq!(d.max_tv, 0.0);
+    }
+
+    #[test]
+    fn counts_added_and_removed_positions_and_moves() {
+        let old = vec![e(1, 10, 50), e(1, 11, 50), e(2, 12, 9)];
+        let new = vec![e(1, 10, 50), e(1, 13, 50), e(3, 14, 9)];
+        let d = diff(&old, &new);
+        assert_eq!((d.old_positions, d.new_positions), (2, 2));
+        assert_eq!((d.added_positions, d.removed_positions), (1, 1));
+        assert_eq!(d.common_positions, 1);
+        assert_eq!((d.added_moves, d.removed_moves), (1, 1));
+    }
+
+    #[test]
+    fn a_flipped_top_move_has_the_expected_distance() {
+        let old = vec![e(7, 1, 30), e(7, 2, 70)];
+        let new = vec![e(7, 1, 70), e(7, 2, 30)];
+        let d = diff(&old, &new);
+        assert_eq!(d.top_move_changed, 1);
+        assert!((d.mean_tv - 0.4).abs() < 1e-12, "{}", d.mean_tv);
+        assert!((d.max_tv - 0.4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ties_pick_the_lower_move_code() {
+        let tied: BTreeMap<u16, u32> = [(5, 10), (3, 10)].into_iter().collect();
+        assert_eq!(top_move(&tied), Some(3));
+        assert_eq!(top_move(&BTreeMap::new()), None);
+    }
+
+    #[test]
+    fn json_and_summary_name_the_schema() {
+        let d = diff(&[e(1, 1, 1)], &[e(1, 2, 1)]);
+        assert!(diff_json(&d).contains("\"schema\": \"polywdl.bookdiff.v1\""));
+        assert!(summary_line(&d).starts_with("diff: old_positions=1"));
+    }
+}
