@@ -114,6 +114,7 @@ fn main() -> ExitCode {
         "tiers" => cli_doe::cmd_tiers(&args[1..]),
         "grid-audit" => cli_grid_audit::cmd_grid_audit(&args[1..]),
         "book-diff" => cli_book::cmd_book_diff(&args[1..]),
+        "book-report" => cli_book::cmd_book_report(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
     match result {
