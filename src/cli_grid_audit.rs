@@ -63,3 +63,27 @@ fn report_root(a: &RootAudit, report: &SourceReport, max_ply: u32, problems: &mu
         ));
     }
 }
+
+/// The total line; duplicate keys and unverified submissions are problems.
+fn report_total(audits: &[RootAudit], report: &SourceReport, problems: &mut Vec<String>) {
+    let tasks: usize = audits.iter().map(|a| a.tasks()).sum();
+    let (dup, cross) = duplicates(audits);
+    let records =
+        report.pinned_positions + report.pinned_extra_records + report.lichess_prior_positions;
+    println!(
+        "total: tasks={tasks} records={records} positions={} duplicates={dup} cross_root={cross} \
+         unverified_submissions={}",
+        report.pinned_positions, report.unverified_submissions
+    );
+    if dup > 0 {
+        problems.push(format!(
+            "duplicate task keys: {dup} (in several roots: {cross})"
+        ));
+    }
+    if report.unverified_submissions > 0 {
+        problems.push(format!(
+            "unverified submissions: {}",
+            report.unverified_submissions
+        ));
+    }
+}
