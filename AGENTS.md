@@ -10,7 +10,7 @@ personal paths, hostnames, account names, internal IDs, or secrets.
   `MULTIPV_COMPARISON.md`, `CONTRIBUTING_COMPUTE.md`, `SHARD_SCHEMA.md`, `V0_8_CLOSURE_AND_PROFILES.md`,
   `V0_9_DOE_AND_TIERS.md`, `SPOT_CHECK.md`, `FRONTIER_TASKS_V0_9_3.md`, `WAVE2_18SHARDS_V0_9_4.md`, `GRID_AUDIT_V0_9_5.md`).
 - Rust core: `src/` (`wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`, `zobrist_table.rs`, `polyglot.rs`,
-  `book.rs`, `eval.rs`, `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`, `shard_*.rs`, `doe/`).
+  `book.rs`, `eval.rs`, `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`, `shard_*.rs`, `book_diff.rs`, `cli_book.rs`, `doe/`).
 - Python tools: `scripts/` (`audit_book.py`, `verify_with_python_chess.py`, `plan_shards.py`, `verify_shard.py`, ...).
 - Fixtures/tests: `fixtures/`, `tests/`, `profiles/` (`engine_pins.json`, `tier_profiles.json`), `schemas/`.
 
