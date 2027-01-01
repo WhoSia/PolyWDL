@@ -7,7 +7,7 @@
   over common positions.
 - `polywdl book-report BOOK.bin [--eval EVAL.jsonl] [--json]`: book diagnostics,
   depth and MultiPV distribution of the evaluations, and tau sensitivity
-  (rebuilt with tau halved and doubled).
+  (rebuilt with `--factors`, default 0.5,2.0; 1 to 16 positive finite values).
 
 ## 0.9.5
 
