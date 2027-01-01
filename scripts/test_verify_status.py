@@ -82,3 +82,25 @@ class VerifyStatusTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(data["ok"])
         self.assertEqual(data["book_facts"]["positions"], 2)
+
+    def test_unsorted_keys_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = os.path.join(tmp, "b.bin")
+            write_book(book, [(2, 1, 10), (1, 2, 10)])
+            rc, text = self.run_cli(status_for(book), book)
+        self.assertEqual(rc, 1)
+        self.assertIn("keys are not ascending", text)
+
+    def test_missing_field_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = os.path.join(tmp, "b.bin")
+            write_book(book, ROWS)
+            status = status_for(book)
+            status.pop("entries")
+            rc, text = self.run_cli(status, book)
+        self.assertEqual(rc, 1)
+        self.assertIn("problem: missing entries", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
