@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0 (unreleased)
+
+- `plan-doe --mode freq-novelty`: opt-in frontier score `I(v) * F(v) * N(v)` —
+  a real-game frequency factor `F = (1-alpha) + alpha*popularity` from an
+  optional `--freq` table (`polywdl.freq.v1`) and a novelty bonus
+  `N = 1 + lambda*(branch + mismatch + unexplored)/3` (not-single-move branch
+  hot spots, book-vs-human share mismatch, unexplored positions). Flags
+  `--alpha 0.5`, `--lambda 1.0`. The default `doe` mode and its plan JSONL are
+  byte-identical to v0.9; `--tasks` rows keep the same schema.
+- `scripts/make_freq_table.py`: build the frequency table from a
+  frequency-scale Polyglot book (`--book`) or a Lichess Opening Explorer JSONL
+  cache (`--explorer`). Tests: `scripts/test_make_freq_table.py`.
+- Summary JSON (`polywdl.doe.v1`) adds `params.mode`, `params.freq_alpha`,
+  `params.novelty_lambda` and `summary.freq_records`, `summary.freq_nodes`,
+  `summary.branch_nodes`. See `docs/FREQ_NOVELTY_V1_0.md`.
+
 ## 0.9.9 (unreleased)
 
 - License: Apache-2.0 (`LICENSE` at the root, `license` in `Cargo.toml`, README).
