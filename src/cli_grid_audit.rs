@@ -23,3 +23,43 @@ fn options(args: &[String]) -> Result<(ShardArgs, BuildConfig, Option<String>), 
     }
     Ok((shards, cfg, book))
 }
+
+/// One line per root; missing, quarantined and boundary problems are appended.
+fn report_root(a: &RootAudit, report: &SourceReport, max_ply: u32, problems: &mut Vec<String>) {
+    let quarantined: Vec<_> = report
+        .quarantined
+        .iter()
+        .filter(|q| q.root == a.index)
+        .collect();
+    println!(
+        "root {}: shards={} receipts={} missing={} quarantined={} tasks={} ply={}..{} boundary={}",
+        a.index,
+        a.declared,
+        a.receipts,
+        a.missing.len(),
+        quarantined.len(),
+        a.tasks(),
+        a.ply_min,
+        a.ply_max,
+        a.boundary
+    );
+    if !a.missing.is_empty() {
+        problems.push(format!(
+            "root {}: missing shards {}",
+            a.index,
+            a.missing.join(" ")
+        ));
+    }
+    for q in quarantined {
+        problems.push(format!(
+            "root {}: quarantined {}: {}",
+            a.index, q.shard_id, q.reason
+        ));
+    }
+    if a.boundary > 0 {
+        problems.push(format!(
+            "root {}: {} tasks at ply >= {max_ply} (no book entry possible)",
+            a.index, a.boundary
+        ));
+    }
+}
