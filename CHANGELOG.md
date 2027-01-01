@@ -2,6 +2,14 @@
 
 ## 1.0.0 (unreleased)
 
+- Server deep-50 snapshot WAVE 66 (`server-deep50-w66-20270102`): 20,094
+  positions, 31,251 entries, 500,016 B, max_ply 50, built from 32,244 Stockfish 19
+  depth-14 evaluations (12,569-position seed + 19,675 new wave evaluations),
+  `audit_book.py --strict` PASS. `data/server_deep50_status.json`,
+  `docs/SERVER_DEEP50_W66_20270102.md`.
+- `scripts/verify_status.py STATUS.json BOOK.bin [--json OUT]`: recomputes bytes,
+  SHA-256, positions and entries from a `.bin` and compares them with a frontier
+  status JSON; flags non-ascending keys. Tests: `scripts/test_verify_status.py`.
 - `plan-doe --mode freq-novelty`: opt-in frontier score `I(v) * F(v) * N(v)` —
   a real-game frequency factor `F = (1-alpha) + alpha*popularity` from an
   optional `--freq` table (`polywdl.freq.v1`) and a novelty bonus
