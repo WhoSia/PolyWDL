@@ -5,14 +5,15 @@ personal paths, hostnames, account names, internal IDs, or secrets.
 
 ## Where things are
 - Overview, build defaults, module map, full command list: `README.md`; history: `CHANGELOG.md`.
-- Design, math, format contract: `docs/DESIGN_V0_1.md`; per-version guides/specs v0.2–v0.9.5:
+- Design, math, format contract: `docs/DESIGN_V0_1.md`; per-version guides/specs v0.2–v0.9.9:
   `docs/*.md` (`BUILD_LICHESS_V0_2.md`, `SEED_AND_PLAN_V0_3.md`, `RUNNER_AND_COVERAGE_V0_4.md`,
   `MULTIPV_COMPARISON.md`, `CONTRIBUTING_COMPUTE.md`, `SHARD_SCHEMA.md`, `V0_8_CLOSURE_AND_PROFILES.md`,
-  `V0_9_DOE_AND_TIERS.md`, `SPOT_CHECK.md`, `FRONTIER_TASKS_V0_9_3.md`, `WAVE2_18SHARDS_V0_9_4.md`, `GRID_AUDIT_V0_9_5.md`).
+  `V0_9_DOE_AND_TIERS.md`, `SPOT_CHECK.md`, `FRONTIER_TASKS_V0_9_3.md`, `WAVE2_18SHARDS_V0_9_4.md`, `GRID_AUDIT_V0_9_5.md`,
+  `WORKER_PROFILES_V0_9_9.md`, `DEEP_EXPANSION_V0_9_9.md`).
 - Rust core: `src/` (`wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`, `zobrist_table.rs`, `polyglot.rs`,
   `book.rs`, `eval.rs`, `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`, `shard_*.rs`, `book_diff.rs`, `cli_book.rs`, `doe/`).
-- Python tools: `scripts/` (`audit_book.py`, `verify_with_python_chess.py`, `plan_shards.py`, `verify_shard.py`, ...).
-- Fixtures/tests: `fixtures/`, `tests/`, `profiles/` (`engine_pins.json`, `tier_profiles.json`), `schemas/`.
+- Python tools: `scripts/` (`audit_book.py`, `verify_with_python_chess.py`, `plan_shards.py`, `verify_shard.py`, `frontier_todo.py`, `run_laptop_worker.ps1`, ...).
+- Fixtures/tests: `fixtures/`, `tests/`, `profiles/` (`engine_pins.json`, `tier_profiles.json`, `worker_profiles.json`, `deep_profiles.json`), `schemas/`.
 
 ## Verify (local)
 ```sh
