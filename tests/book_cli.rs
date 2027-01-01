@@ -86,3 +86,59 @@ fn book_report_reads_eval_depth_and_tau_sensitivity() {
     assert!(doc.contains("\"eval_positions\": 49"), "{doc}");
     assert_eq!(doc.matches("\"tau\": ").count(), 2, "{doc}");
 }
+
+fn report_in(args: &[&str]) -> (bool, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_polywdl"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(args)
+        .output()
+        .expect("run polywdl");
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+#[test]
+fn factors_choose_the_tau_rebuilds_and_default_to_half_and_double() {
+    let dir = scratch("factors");
+    let a = build(&dir, "a.bin", &[]);
+    let json = dir.join("f.json");
+    polywdl(&["book-report", &a, "--eval", FIXTURE, "--factors", "1, 0.25", "--json", json.to_str().unwrap()]);
+    let doc = std::fs::read_to_string(&json).unwrap();
+    assert!(doc.contains("\"tau\": 1.00"), "{doc}");
+    assert!(doc.contains("\"tau\": 0.25"), "{doc}");
+    assert!(!doc.contains("\"tau\": 2.00"), "{doc}");
+    assert_eq!(doc.matches("\"tau\": ").count(), 2, "{doc}");
+    // tau x 1 is the default build itself: no change at all.
+    assert!(doc.contains("\"tau\": 1.00, \"common_positions\": 44, \"top_move_changed\": 0, \"mean_tv\": 0.000000"), "{doc}");
+}
+
+#[test]
+fn invalid_factors_are_refused_with_a_reason() {
+    let dir = scratch("badfactors");
+    let a = build(&dir, "a.bin", &[]);
+    for (value, reason) in [
+        ("0", "must be finite and greater than 0"),
+        ("-1", "must be finite and greater than 0"),
+        ("nan", "must be finite and greater than 0"),
+        ("inf", "must be finite and greater than 0"),
+        ("x", "is not a number"),
+        ("", "is not a number"),
+    ] {
+        let (ok, err) = report_in(&["book-report", &a, "--eval", FIXTURE, "--factors", value]);
+        assert!(!ok, "{value} accepted");
+        assert!(err.contains(reason), "{value}: {err}");
+    }
+    let many = vec!["1"; 17].join(",");
+    let (ok, err) = report_in(&["book-report", &a, "--eval", FIXTURE, "--factors", &many]);
+    assert!(!ok && err.contains("give 1 to 16 values"), "{err}");
+}
+
+#[test]
+fn the_default_factors_are_half_and_double() {
+    let dir = scratch("defaults");
+    let a = build(&dir, "a.bin", &[]);
+    let json = dir.join("d.json");
+    polywdl(&["book-report", &a, "--eval", FIXTURE, "--json", json.to_str().unwrap()]);
+    let doc = std::fs::read_to_string(&json).unwrap();
+    assert!(doc.contains("\"tau\": 0.50"), "{doc}");
+    assert!(doc.contains("\"tau\": 2.00"), "{doc}");
+}
