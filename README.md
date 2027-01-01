@@ -1,18 +1,45 @@
 # PolyWDL
 
-Stockfish-WDL-weighted Polyglot (`.bin`) opening books: a dependency-free Rust
-core plus a Python audit and verification harness.
+**Stockfish-WDL-weighted Polyglot (`.bin`) opening books** — a dependency-free
+Rust core, a Python audit and verification harness, and a rolling,
+laptop-built book you can drop straight into any Polyglot-aware chess GUI.
 
-**Status: v0.8.** The production builder is complete: `polywdl build-book`
-streams the Lichess eval JSONL, weights every position with the Stockfish 19
-WDL model, expands the book breadth-first from the starting position
-(`max_ply = 30`, transpositions merged on the Polyglot Zobrist key, cycles
-handled), drops every unreachable key (**100% reachability**) and writes the
-standard Polyglot `.bin` plus a deterministic SHA-256 manifest. v0.8 adds
-a reachability closure for any book, book diagnostics and `--profile`
-presets; see [`docs/V0_8_CLOSURE_AND_PROFILES.md`](docs/V0_8_CLOSURE_AND_PROFILES.md)
-and the GMopenings benchmark in
-[`docs/BENCH_VS_GMOPENINGS.md`](docs/BENCH_VS_GMOPENINGS.md).
+## Download the book
+
+| File | Positions | Entries | Size | Depth | SHA-256 | Updated (KST) |
+|---|---:|---:|---:|---:|---|---|
+| [`laptop_deep50.bin`](https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin) | 14,689 | 23,757 | 380,112 B | 50 plies | `81552c5e74e0d9e771c34bd48e9446ef9faeb2e8e558a0398a3b5efdb8e71541` | 2027-01-01 21:42 |
+
+**One-click download:**
+<https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin>
+(release page: <https://github.com/WhoSia/PolyWDL/releases/tag/laptop-deep50-latest>)
+
+```sh
+curl -L -o laptop_deep50.bin https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin
+sha256sum laptop_deep50.bin        # 81552c5e…8e71541
+```
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin -OutFile laptop_deep50.bin
+(Get-FileHash laptop_deep50.bin -Algorithm SHA256).Hash.ToLower()
+```
+
+- **Rolling release.** `laptop-deep50-latest` is replaced as deeper Stockfish
+  19 waves finish, so the SHA-256 and counts change over time; the row above is
+  the asset audited on 2027-01-01 (which matches the WAVE 70 numbers in the
+  repo history). The committed
+  [`data/laptop_frontier_status.json`](data/laptop_frontier_status.json)
+  records the last wave pushed to `main` (WAVE 75: 15,889 positions, 25,704
+  entries, 411,264 B, SHA-256 `70ec01a3…b5732`) and can be ahead of the asset.
+- **Audited** (`python3 scripts/audit_book.py laptop_deep50.bin --strict`):
+  structure PASS, 1,549 castling entries, 0 unreachable keys (100 %
+  reachability), 0 illegal moves, every position's weight sum 65,000 (max
+  65,000 ≤ 65,535), no zero weights, `learn = 0`. Branching mean 1.617 (38.27 %
+  single-move, max 2), mean move entropy 0.5773 bits. Starting position:
+  `e2e4 54.84 %`, `d2d4 45.16 %`.
+- The book follows the `tier-s` rule (SF19 WDL, Δu ≤ 1.5, Δcp ≤ 150, top 2
+  moves) with `max_ply = 50`: opening theory plus the transition into the
+  middle game. Weights are move probabilities, not game counts.
 
 ## What it does
 
