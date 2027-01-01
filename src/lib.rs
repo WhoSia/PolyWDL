@@ -18,6 +18,7 @@ pub mod audit_check;
 pub mod audit_header;
 pub mod audit_sample;
 pub mod book;
+pub mod book_diff;
 pub mod book_stats;
 pub mod build;
 pub mod closure;
