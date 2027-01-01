@@ -30,7 +30,7 @@ def collect(root, at):
         for task in grid.read_jsonl(grid.task_path(root, shard)):
             prior = task["key"] in priors
             add(total, "all", state, prior)
-            add(by_eco, task["eco"][0], state, prior)
+            add(by_eco, task["eco"][:1] or "-", state, prior)
             add(by_ply, f"{task['ply']:02d}", state, prior)
     return {"schema": "polywdl.progress.v1", "generated_at": at.isoformat(timespec="seconds"),
             "total": total.get("all", {}), "eco": dict(sorted(by_eco.items())),
