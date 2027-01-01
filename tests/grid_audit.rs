@@ -216,3 +216,39 @@ fn grid_audit_reports_a_quarantined_shard_even_with_no_record_left() {
     }
 }
 
+#[test]
+fn grid_audit_flags_a_book_that_a_rebuild_does_not_reproduce() {
+    let a = TestGrid::new("ga-stale-a", "1", &[record(P, "", "e2e4", 14, 1000)]);
+    let b = TestGrid::new("ga-stale-b", "1", &[record(P, "e2e4", "e7e5", 14, 1000)]);
+    let book = std::env::temp_dir().join(format!("polywdl_ga_stale_{}.bin", std::process::id()));
+    let built = run(&[
+        "build-book",
+        "--shards",
+        a.0.to_str().unwrap(),
+        "-o",
+        book.to_str().unwrap(),
+    ]);
+    assert!(built.status.success());
+    let out = run(&[
+        "grid-audit",
+        "--shards",
+        a.0.to_str().unwrap(),
+        "--shards",
+        b.0.to_str().unwrap(),
+        "--book",
+        book.to_str().unwrap(),
+    ]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success());
+    for needle in [
+        "reproducible=false",
+        "yield root 0: 1/1 (100.00%)",
+        "yield root 1: 0/1 (0.00%)",
+        "warning: root 1: zero-yield shard s0001 (0/1)",
+        "problem: book differs from a rebuild of these shards",
+        "audit: problems=1 warnings=1",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in\n{stdout}");
+    }
+    let _ = fs::remove_file(&book);
+}
