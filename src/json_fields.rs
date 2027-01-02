@@ -26,3 +26,20 @@ pub fn int(map: &Object, name: &str) -> Result<i64, String> {
         _ => Err(format!("'{name}' must be a non-negative integer")),
     }
 }
+
+/// A JSON number as `f64`; an integer or a float token both qualify.
+pub fn number(map: &Object, name: &str) -> Result<f64, String> {
+    match map.get(name) {
+        Some(Json::Int(n)) => Ok(*n as f64),
+        Some(Json::Float(x)) if x.is_finite() => Ok(*x),
+        _ => Err(format!("'{name}' must be a number")),
+    }
+}
+
+/// An optional field: `Ok(None)` when the key is absent or null.
+pub fn opt_number(map: &Object, name: &str) -> Result<Option<f64>, String> {
+    match map.get(name) {
+        None | Some(Json::Null) => Ok(None),
+        Some(_) => number(map, name).map(Some),
+    }
+}
