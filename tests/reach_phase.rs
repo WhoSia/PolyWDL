@@ -448,3 +448,79 @@ fn log_reach_merges_transpositions_in_log_space() {
     assert!((lr[&30].exp() - 0.62).abs() < 1e-12);
 }
 
+#[test]
+fn log_reach_stays_finite_where_the_linear_product_underflows() {
+    let mut dag = ReachDag::new();
+    let depth = 400u32;
+    for ply in 0..depth {
+        dag.nodes.insert(
+            u64::from(ply) + 1,
+            dag_node(
+                u64::from(ply) + 1,
+                ply,
+                NodeStatus::Expanded,
+                vec![edge(1, u64::from(ply) + 2, 1e-4)],
+            ),
+        );
+    }
+    dag.nodes.insert(
+        u64::from(depth) + 1,
+        dag_node(401, depth, NodeStatus::Frontier, Vec::new()),
+    );
+    assert_eq!(
+        1e-4f64.powi(depth as i32),
+        0.0,
+        "the linear product underflows"
+    );
+    let lr = log_reach(&dag, 1);
+    let deep = lr[&401];
+    assert!(deep.is_finite());
+    let expect = f64::from(depth) * 1e-4f64.ln();
+    assert!((deep - expect).abs() < 1e-6);
+    assert_eq!(deep.exp(), 0.0);
+}
+
+#[test]
+fn tunnel_descends_capture_first_to_the_endgame() {
+    let rows = line_rows();
+    let map = chain_map_range(&rows, 25, 36, false, 14);
+    let anchor = &rows[25];
+    let anchor_key = key_of(&anchor.fen);
+    let cfg = TunnelConfig {
+        endgame_pieces: 12,
+        beam: 2,
+        max_steps: 64,
+        min_depth: 0,
+    };
+    let t = tunnel_from(
+        &map,
+        &WeightConfig::default(),
+        anchor_key,
+        &anchor.fen,
+        anchor.ply,
+        -1.5,
+        &cfg,
+    );
+    assert!(t.reached, "the chain ends at 12 pieces");
+    assert!(t.tasks.is_empty());
+    assert_eq!(
+        (t.anchor_key, t.anchor_ply, t.anchor_pieces),
+        (anchor_key, 25, 19)
+    );
+    assert_eq!(t.path.first().unwrap().key, anchor_key);
+    assert_eq!(t.path.first().unwrap().log_r, -1.5);
+    let pieces: Vec<u32> = t.path.iter().map(|s| s.pieces).collect();
+    assert!(
+        pieces.windows(2).all(|w| w[1] <= w[0]),
+        "pieces must not rise: {pieces:?}"
+    );
+    assert_eq!(pieces.first(), Some(&19));
+    assert_eq!(pieces.last(), Some(&12));
+    assert!(t.path.iter().filter(|s| s.capture).count() >= 5);
+    assert!(t
+        .path
+        .windows(2)
+        .all(|w| w[1].ply == w[0].ply + 1 && w[1].mv.is_some()));
+    assert_eq!(t.path.len(), 13, "plies 25..37 inclusive");
+}
+
