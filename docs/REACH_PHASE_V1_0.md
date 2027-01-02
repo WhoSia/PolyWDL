@@ -96,3 +96,44 @@ first:
 5. Positions already in the master are walked through (`in_master`), never
    re-tasked unless shallow.
 
+### Output
+
+`--out PLAN.json` (`polywdl.lanes.v1`):
+
+```json
+{"schema":"polywdl.lanes.v1","tool":"polywdl","version":"...",
+ "summary":{...},
+ "lanes":{"opening":[...],"middlegame":[...],"endgame":[...]},
+ "tunnels":[{"anchor_key":"...","anchor_ply":25,"anchor_pieces":19,
+             "anchor_log_r":-8.5,"reached":true,
+             "path":[{"key":"...","fen":"...","ply":25,"pieces":19,
+                      "mv":null,"capture":false,"log_r":-8.5}],
+             "tasks":[{"key":"...","fen":"...","ply":36,"pieces":13,
+                       "reason":"missing","log_r":-12.8}]}]}
+```
+
+One lane task: `key` (16 hex, same as `plan-doe --tasks`), `fen`, `ply`,
+`pieces`, `phase`, `lane`, `source` (`frontier` | `tunnel` | `shallow`),
+`log_r`, `r`, `gap_u`, `sharpness`, `score`, `priority` (the `plan-doe`
+score), `anchor_key`.
+
+Lane order:
+
+- **opening** — frontier tasks with `ply <= 24`, by `plan-doe` priority
+  (frequency/novelty weighted when `--mode freq-novelty`).
+- **middlegame** — frontier tasks `ply > 24` and `pieces > endgame_pieces`,
+  by `score` (reach x sharpness).
+- **endgame** — tunnel tasks first (anchor reach order), then endgame
+  frontier tasks by priority.
+
+`--summary SUMMARY.json` is the same `summary` object with `params`:
+
+```json
+{"phase_counts":{"opening":48,"middlegame":25,"endgame":21},
+ "min_pieces":11,"max_ply_seen":47,"nodes":94,"evaluated":47,
+ "pending_tasks":47,"lane_counts":{"opening":23,"middlegame":13,"endgame":11},
+ "tunnels":{"anchors":3,"reached":3,"tasks":0},
+ "max_ply":50,"endgame_pieces":12,"gap_scale":1.0,
+ "tunnel_anchors":3,"tunnel_beam":2,"tunnel_min_depth":0}
+```
+
