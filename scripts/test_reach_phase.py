@@ -144,3 +144,89 @@ class PromoteTest(unittest.TestCase):
         self.assertEqual([t["key"] for t in af.select_promoted(tasks, 0.4)], ["a", "b"])
 
 
+class DepthStageTest(unittest.TestCase):
+    def test_opening_and_endgame_go_deep_and_middlegame_screens_then_promotes(self):
+        self.assertEqual(af.lane_depths("opening", 10, 16), (16, None))
+        self.assertEqual(af.lane_depths("endgame", 10, 16), (16, None))
+        self.assertEqual(af.lane_depths("middlegame", 10, 16), (10, 16))
+
+    def test_screen_depth_zero_is_single_depth_mode(self):
+        for lane in af.LANES:
+            self.assertEqual(af.lane_depths(lane, 0, 16), (16, None))
+
+
+class BuildPolicyTest(unittest.TestCase):
+    def test_every_cycle_when_no_threshold_is_set(self):
+        self.assertTrue(af.build_due(0, 1, 0, 0))
+        self.assertTrue(af.build_due(0, 0, 0, 0))
+
+    def test_builds_when_a_threshold_is_reached(self):
+        self.assertFalse(af.build_due(199, 4, 200, 5))
+        self.assertTrue(af.build_due(200, 1, 200, 5))
+        self.assertTrue(af.build_due(10, 5, 200, 5))
+        self.assertFalse(af.build_due(10, 2, 200, 0))
+        self.assertTrue(af.build_due(1, 3, 0, 3))
+
+    def test_rotate_backup_keeps_one_rolling_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.jsonl")
+            with open(master, "w") as f:
+                f.write("one\ntwo\n")
+            bak = af.rotate_backup(master)
+            self.assertEqual(bak, master + ".bak")
+            self.assertEqual(open(bak).read(), "one\ntwo\n")
+            with open(master, "a") as f:
+                f.write("three\n")
+            af.rotate_backup(master)
+            self.assertEqual(open(bak).read(), "one\ntwo\nthree\n")
+            leftovers = [n for n in os.listdir(tmp) if n.endswith(".tmp")]
+            self.assertEqual(leftovers, [])
+            self.assertEqual(len([n for n in os.listdir(tmp) if n.startswith("master.jsonl.")]), 1)
+
+    def test_replace_with_backup_replaces_and_keeps_the_previous_master(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.jsonl")
+            staged = os.path.join(tmp, "master.next.jsonl")
+            with open(master, "w") as f:
+                f.write("a\nb\n")
+            with open(staged, "w") as f:
+                f.write("a\nb\nc\n")
+            af.replace_with_backup(master, staged)
+            self.assertEqual(open(master).read(), "a\nb\nc\n")
+            self.assertEqual(open(master + ".bak").read(), "a\nb\n")
+            self.assertFalse(os.path.exists(staged))
+
+    def test_replace_with_backup_refuses_a_shorter_staged_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.jsonl")
+            staged = os.path.join(tmp, "master.next.jsonl")
+            with open(master, "w") as f:
+                f.write("a\nb\nc\n")
+            with open(staged, "w") as f:
+                f.write("a\n")
+            with self.assertRaises(RuntimeError):
+                af.replace_with_backup(master, staged)
+            self.assertEqual(open(master).read(), "a\nb\nc\n")
+
+    def test_replace_with_backup_restores_the_master_when_the_replace_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.jsonl")
+            staged = os.path.join(tmp, "master.next.jsonl")
+            with open(master, "w") as f:
+                f.write("a\nb\n")
+            with open(staged, "w") as f:
+                f.write("a\nb\nc\n")
+            real_replace = os.replace
+
+            def flaky(src, dst):
+                if os.path.abspath(dst) == os.path.abspath(master):
+                    raise OSError("simulated replace failure")
+                return real_replace(src, dst)
+
+            with mock.patch.object(af.os, "replace", side_effect=flaky):
+                with self.assertRaises(OSError):
+                    af.replace_with_backup(master, staged)
+            self.assertEqual(open(master).read(), "a\nb\n")
+            self.assertEqual(open(master + ".bak").read(), "a\nb\n")
+
+
