@@ -64,3 +64,92 @@ pub fn lane_json(tasks: &[LaneTask], lane: &str) -> String {
     format!("[{}]", items.join(","))
 }
 
+/// One tunnel: anchor, path steps (with the move and capture flag) and tasks.
+pub fn tunnel_json(t: &Tunnel) -> String {
+    let steps: Vec<String> = t
+        .path
+        .iter()
+        .map(|s| {
+            let mv = match s.mv {
+                Some(m) => format!("\"{}\"", move_to_uci(m)),
+                None => "null".to_string(),
+            };
+            format!(
+                "{{\"key\":\"{:016x}\",\"fen\":\"{}\",\"ply\":{},\"pieces\":{},\
+                 \"mv\":{},\"capture\":{},\"log_r\":{}}}",
+                s.key,
+                s.fen,
+                s.ply,
+                s.pieces,
+                mv,
+                s.capture,
+                num(s.log_r)
+            )
+        })
+        .collect();
+    let tasks: Vec<String> = t
+        .tasks
+        .iter()
+        .map(|x| {
+            format!(
+                "{{\"key\":\"{:016x}\",\"fen\":\"{}\",\"ply\":{},\"pieces\":{},\
+                 \"reason\":\"{}\",\"log_r\":{}}}",
+                x.key,
+                x.fen,
+                x.ply,
+                x.pieces,
+                x.reason.name(),
+                num(x.log_r)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"anchor_key\":\"{:016x}\",\"anchor_ply\":{},\"anchor_pieces\":{},\
+         \"anchor_log_r\":{},\"reached\":{},\"path\":[{}],\"tasks\":[{}]}}",
+        t.anchor_key,
+        t.anchor_ply,
+        t.anchor_pieces,
+        num(t.anchor_log_r),
+        t.reached,
+        steps.join(","),
+        tasks.join(",")
+    )
+}
+
+fn tunnel_task_count(plan: &LanePlan) -> usize {
+    plan.tunnels.iter().map(|t| t.tasks.len()).sum()
+}
+
+/// The compact `summary` object shared by the plan and the summary document.
+pub fn summary_body(plan: &LanePlan, cfg: &DoeConfig, lc: &LaneConfig) -> String {
+    let p = &plan.phase_counts;
+    format!(
+        "{{\"phase_counts\":{{\"opening\":{},\"middlegame\":{},\"endgame\":{}}},\
+         \"min_pieces\":{},\"max_ply_seen\":{},\"nodes\":{},\"evaluated\":{},\
+         \"pending_tasks\":{},\"lane_counts\":{{\"opening\":{},\"middlegame\":{},\
+         \"endgame\":{}}},\"tunnels\":{{\"anchors\":{},\"reached\":{},\"tasks\":{}}},\
+         \"max_ply\":{},\"endgame_pieces\":{},\"gap_scale\":{},\"tunnel_anchors\":{},\
+         \"tunnel_beam\":{},\"tunnel_min_depth\":{}}}",
+        p.opening,
+        p.middlegame,
+        p.endgame,
+        plan.min_pieces,
+        plan.max_ply_seen,
+        plan.nodes,
+        plan.evaluated,
+        plan.pending_tasks,
+        plan.opening.len(),
+        plan.middlegame.len(),
+        plan.endgame.len(),
+        plan.anchors,
+        plan.tunnels_reached,
+        tunnel_task_count(plan),
+        cfg.max_ply,
+        lc.endgame_pieces,
+        num(lc.gap_scale),
+        lc.tunnel_anchors,
+        lc.tunnel_beam,
+        lc.tunnel_min_depth
+    )
+}
+
