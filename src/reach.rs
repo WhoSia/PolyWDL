@@ -197,3 +197,83 @@ pub fn log_reach(dag: &ReachDag, root_key: u64) -> HashMap<u64, f64> {
     log_r
 }
 
+/// One position on a tunnel path.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TunnelStep {
+    pub key: u64,
+    pub fen: String,
+    pub ply: u32,
+    pub pieces: u32,
+    /// Polyglot move code from the previous step (`None` at the anchor).
+    pub mv: Option<u16>,
+    /// The move reduced the piece count of the position.
+    pub capture: bool,
+    /// `ln R` of the position along the path (anchor `log_r` + `ln q` moves).
+    pub log_r: f64,
+}
+
+/// Why the tunnel stopped at a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskReason {
+    Missing,
+    Shallow,
+}
+
+impl TaskReason {
+    pub fn name(self) -> &'static str {
+        match self {
+            TaskReason::Missing => "missing",
+            TaskReason::Shallow => "shallow",
+        }
+    }
+}
+
+/// A position that stops the tunnel: no master record, or a shallow one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TunnelTask {
+    pub key: u64,
+    pub fen: String,
+    pub ply: u32,
+    pub pieces: u32,
+    pub reason: TaskReason,
+    pub log_r: f64,
+}
+
+/// Result of one beam descent from an anchor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tunnel {
+    pub anchor_key: u64,
+    pub anchor_ply: u32,
+    pub anchor_pieces: u32,
+    pub anchor_log_r: f64,
+    /// A path reached `pieces <= endgame_pieces`.
+    pub reached: bool,
+    /// The main line: the successful path, or the preferred blocked path.
+    pub path: Vec<TunnelStep>,
+    /// Missing (or too shallow) positions that stop the descent.
+    pub tasks: Vec<TunnelTask>,
+}
+
+/// Tuning of one tunnel descent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TunnelConfig {
+    pub endgame_pieces: u32,
+    /// Paths kept per depth (1 = greedy single descent).
+    pub beam: usize,
+    /// Maximum steps from the anchor (safety bound).
+    pub max_steps: usize,
+    /// Records shallower than this are re-evaluation candidates (0 = off).
+    pub min_depth: i32,
+}
+
+impl Default for TunnelConfig {
+    fn default() -> Self {
+        Self {
+            endgame_pieces: DEFAULT_ENDGAME_PIECES,
+            beam: DEFAULT_TUNNEL_BEAM,
+            max_steps: DEFAULT_TUNNEL_MAX_STEPS,
+            min_depth: 0,
+        }
+    }
+}
+
