@@ -8,8 +8,10 @@ The join writes one Lichess-schema record per parent, with one PV per
 candidate (white POV cp or mate; line = move + child PV). build-book then reads
 those records as usual.
 
-The builder uses only the first --multipv PVs of a record, so build with
---multipv at least the largest candidate count (reported at the end).
+build-book keeps only the first --multipv PVs of a record (default 5): build
+with --profile adaptive, whose multipv 0 keeps every PV line, or --multipv 0.
+A fixed --multipv must be at least the largest candidate count (reported at
+the end).
 
 Engine handling (start, timeout, retry, restart) is shared with
 run_stockfish_todo.py. Standard library plus python-chess.
@@ -205,7 +207,8 @@ def main(argv=None):
     print(f"join: parents={summary['parents']} children_missing={summary['children_missing']} "
           f"max_pvs={summary['max_pvs']} -> {args.join_out}")
     if summary["max_pvs"]:
-        print(f"build-book needs --multipv >= {summary['max_pvs']} for these records")
+        print(f"build-book: keep all {summary['max_pvs']} PV lines with --profile adaptive "
+              f"(multipv 0) or --multipv 0; a fixed --multipv needs >= {summary['max_pvs']}")
 
 
 if __name__ == "__main__":
