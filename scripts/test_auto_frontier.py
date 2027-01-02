@@ -1,5 +1,6 @@
 import errno
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -125,3 +126,47 @@ class ReplaceRetryTest(unittest.TestCase):
         self.assertTrue(af.is_lock_error(OSError(errno.EBUSY, "busy")))
         self.assertTrue(af.is_lock_error(OSError(errno.EPERM, "denied")))
         self.assertFalse(af.is_lock_error(ValueError("not an os error")))
+
+
+def dead_pid():
+    """PID of a process that has exited (a stale lock owner)."""
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    return done.pid
+
+
+def test_lock_records_our_pid_and_blocks_a_live_second_owner(tmp_path, capsys):
+    lock = af.acquire_lock(str(tmp_path))
+    assert open(lock).read() == str(os.getpid())
+    with open(lock, "w") as f:
+        f.write(str(os.getpid()))  # a live owner (this process)
+    try:
+        af.acquire_lock(str(tmp_path))
+        raise AssertionError("a second live owner must exit")
+    except SystemExit as err:
+        assert err.code == 2
+    assert "held by a running process" in capsys.readouterr().err
+    af.release_lock(lock)
+    assert not os.path.exists(lock)
+
+
+def test_a_stale_lock_of_a_dead_process_is_replaced(tmp_path):
+    path = tmp_path / af.LOCK_NAME
+    path.write_text(str(dead_pid()))
+    lock = af.acquire_lock(str(tmp_path))
+    assert open(lock).read() == str(os.getpid())
+    af.release_lock(lock)
+    assert not os.path.exists(lock)
+
+
+def test_release_keeps_a_lock_owned_by_someone_else(tmp_path):
+    path = tmp_path / af.LOCK_NAME
+    path.write_text(str(dead_pid() + 1))
+    af.release_lock(str(path))
+    assert path.exists()
+
+
+def test_pid_alive_knows_itself_and_a_dead_pid():
+    assert af.pid_alive(os.getpid())
+    assert not af.pid_alive(dead_pid())
+    assert not af.pid_alive(0)
