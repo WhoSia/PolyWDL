@@ -25,6 +25,7 @@ struct Task {
     key: u64,
     fen: String,
     ply: u32,
+    pieces: u32,
     priority: Option<f64>,
     order: usize,
 }
@@ -65,6 +66,7 @@ fn parse_task(text: &str, order: usize) -> Result<Task, String> {
         key,
         fen: fen_text,
         ply: ply_of(&fen, given),
+        pieces: fen.squares.iter().flatten().count() as u32,
         priority,
         order,
     })
@@ -76,17 +78,20 @@ fn row_json(r: &Row) -> String {
     let p = &r.plan;
     let mut out = format!(
         "{{\"schema\":\"{TODO_SCHEMA}\",\"key\":\"{:016x}\",\"fen\":\"{}\",\"ply\":{},\
-         \"multipv\":{},\"min_depth\":{},\"target_depth\":{},\"target_multipv\":{},\
-         \"class\":\"{}\",\"voi_score\":{},\"p_reach\":{},\"total\":{},\
+         \"pieces\":{},\"multipv\":{},\"min_depth\":{},\"target_depth\":{},\"target_multipv\":{},\
+         \"class\":\"{}\",\"exact\":{},\"bridge\":{},\"voi_score\":{},\"p_reach\":{},\"total\":{},\
          \"k_practical\":{},\"max_share\":{},\"ambiguity\":{}",
         t.key,
         t.fen,
         t.ply,
+        t.pieces,
         p.multipv,
         p.depth,
         p.depth,
         p.multipv,
         p.class.name(),
+        p.exact,
+        p.bridge,
         json_f64(p.voi),
         json_f64(p.p_reach),
         p.total,
@@ -213,7 +218,7 @@ pub fn cmd_plan_adaptive(args: &[String]) -> Result<(), String> {
         if rec.is_none() {
             missing += 1;
         }
-        let plan = plan_position(&profile, task.ply, rec, table.root_total);
+        let plan = plan_position(&profile, task.ply, task.pieces, rec, table.root_total);
         rows.push(Row { task, plan });
     }
     rows.sort_by(|a, b| {
