@@ -11,6 +11,7 @@ mod cli_check;
 mod cli_coverage;
 mod cli_doe;
 mod cli_grid_audit;
+mod cli_history;
 mod cli_inspect;
 mod cli_lanes;
 mod cli_openings;
@@ -72,6 +73,9 @@ USAGE:
     polywdl book-inspect BOOK.bin --fen <FEN> [--json <OUT.json>]
     polywdl check-evals <EVAL.jsonl> [--min-depth 14] [--json <OUT.json>]
     polywdl merge-evals -o <OUT.jsonl> <IN.jsonl>...
+    polywdl history-append -o <LEDGER.jsonl> <IN.jsonl>... [--source L] [--sf-ver L] [--ts ISO]
+    polywdl history-materialize <LEDGER.jsonl> -o <OUT.jsonl> [--report <REPORT.json>]
+        [--consensus] [--depth-window N] [--max-lines N]
     polywdl book-report BOOK.bin [--eval EVAL.jsonl] [--factors 0.5,2.0] [--json <OUT.json>]
     polywdl build-book --shards <ROOT> [--shards <ROOT>...] -o <BOOK.bin> [--selected-out <FILE>]
         [--source-mode pinned-only|pinned-plus-lichess-prior] [--require-spot-check]
@@ -138,6 +142,8 @@ fn main() -> ExitCode {
         "book-inspect" => cli_inspect::cmd_book_inspect(&args[1..]),
         "check-evals" => cli_check::cmd_check_evals(&args[1..]),
         "merge-evals" => cli_check::cmd_merge_evals(&args[1..]),
+        "history-append" => cli_history::cmd_history_append(&args[1..]),
+        "history-materialize" => cli_history::cmd_history_materialize(&args[1..]),
         "book-report" => cli_book::cmd_book_report(&args[1..]),
         other => Err(format!("unknown command '{other}' (try --help)")),
     };
