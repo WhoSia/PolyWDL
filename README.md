@@ -368,16 +368,34 @@ python3 scripts/check_classical_coverage.py book.bin --evals master.jsonl
 - **No shards or contributors are published yet**; the compute grid is
   opt-in tooling only (`docs/CONTRIBUTING_COMPUTE.md`).
 
-## Roadmap: WAVE 100 / 150+
+## Roadmap: ~10 MB expansion, WAVE 100 / 150+
 
-`v0.10.0` is a source and tooling milestone (Cargo version `0.10.0`): it
-ships the reach-phase three-lane planner, engine restart/retry and the
-Windows lock retry with tunnel dedupe, but attaches no `.bin`. The rolling
-laptop book stays on
+`v0.11.0` is the current source and tooling baseline (Cargo version `0.11.0`):
+adaptive width/depth from Lichess statistics, the append-only evaluation
+ledger, the classical opening coverage gate, the ChessBase-style
+child-evaluation scripts, Lichess cloud-eval lookups and the dump stream
+filter, and FEN 4/6-field normalization. The rolling laptop book stays on
 [`laptop-deep50-latest`](https://github.com/WhoSia/PolyWDL/releases/tag/laptop-deep50-latest)
-and the server snapshot on
-[`server-deep50-w66-20270102`](https://github.com/WhoSia/PolyWDL/releases/tag/server-deep50-w66-20270102);
-a newer laptop `.bin` is uploaded there separately.
+(`laptop_adaptive_v011.bin`, 30/30 classical lines) and the server snapshot on
+[`server-deep50-w66-20270102`](https://github.com/WhoSia/PolyWDL/releases/tag/server-deep50-w66-20270102).
+
+### Next milestone — ~10 MB (~650k entries, GMopenings-class)
+
+- **Full opening expansion.** Grow the adaptive book from 2.37 MB to ~10 MB
+  (~650k entries) across every opening: Lichess Masters breadth-first
+  candidates → single-PV child evaluation → ledger → `--profile adaptive`
+  build, with `check_classical_coverage.py` as the gate.
+- **Wire the adaptive-v2 depth policy.** `scripts/adaptive_depth.py` (deeper
+  on contested positions, cheaper on forced ones) becomes part of the Rust
+  `plan-adaptive` planner.
+- **Tablebase exact rows and the 8-piece bridge.** Single-move fetches for
+  `pieces <= 7` and the bridge solver for `pieces == 8`
+  (`docs/ADAPTIVE_LICHESS_STAT_V1.md` §5, §9).
+- **Finish FEN normalization.** Use the 4/6-field normalizer in the three
+  remaining scripts that still append ` 0 1` (`shard_checks.py`,
+  `seed_opening_candidates.py`, `eval_children_single_pv.py`).
+
+### WAVE 100 / 150+ reach-phase lane budget
 
 The `reach-phase` lane budget moves in two stages:
 
