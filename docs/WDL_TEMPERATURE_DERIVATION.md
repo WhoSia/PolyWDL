@@ -217,16 +217,44 @@ the reference to minimise divergence against (section 6).
 - **adaptive tau 5.0** — `src/profile.rs`, `profiles/adaptive_profiles.json`;
   the production default stays 1.0.
 - **Per-engine scale registry** — `ENGINE_SCALES` in `src/wdl.rs` (section 4).
+  `WDL_TAU_ADAPTIVE.md` also carries an [estimate] of tau ~6.5 for SF171 from
+  the slope ratio (2.670 / 2.063); the registry keeps sf171 at 1.0 until a
+  real SF171 book is measured.
 - **Masters prior** — `p_i ∝ exp((u_i - u_max)/tau) * (f_i + eps)^beta`
   (`src/weighting.rs`) is fed by `build-book --freq <masters_cache.jsonl>
   --beta <b>`. `src/popularity.rs` reads the cache: `share(key, uci)` is that
   move's games over the games of all listed moves of the key (0 when absent,
   floored by `PRIOR_EPS = 1e-9`); `beta > 0` without `--freq` fails
   validation; quantised weights stay >= 1.
-- **Exact endgames** — `scripts/build_endgame_tb7.py`: at most 7 pieces
+- **Score space** — `--score-space linear|logit` (`ScoreSpace` in
+  `src/weighting.rs`): `linear` is `u = 100 (W + D/2)` (the production
+  space); `logit` is `ln(s / (1 - s))` with `s = W + D/2` clamped to
+  `[1e-9, 1 - 1e-9]`, in nats. Both are monotone in cp (same ranking); only
+  the spacing differs. Near balance `logit(E) ≈ (u - 50) / 25`, so the linear
+  tau 5 is about 0.2 nats, and the two spaces separate at large `cp`
+  (cp 100: logit 1.098 vs 4(E - 0.5) = 0.999; cp 200: 4.682 vs 1.963).
+- **Exact endgames and the override** — `scripts/build_endgame_tb7.py`
+  (encoding `tb7_encoding.py`, lookup `tb7_source.py`): at most 7 pieces
   becomes one tablebase move at weight 65,000 (100 %), JSONL and/or `.bin`,
-  cached in `data/tb7_cache.json`. The exact endgame never touches the
-  softmax.
+  cached in `data/tb7_cache.json`. `build-book --tb7-override <tb7.jsonl>`
+  (`src/tb7_override.rs`) replaces every entry of the same key after
+  pruning, after checking the FEN (Zobrist key, legality, <= 7 pieces); two
+  different moves for one key are an error. The exact endgame never touches
+  the softmax.
+- **Manifest** — `src/build.rs` records `score_space`, `engine_model`,
+  `freq_sha256`, `freq_positions` and `tb7_override_entries`, so a book
+  built with a prior, a space or an override can be traced.
+- **Calibration tooling** — `scripts/calibrate_wdl_tau.py`
+  (`wdl_model.py`, `wdl_data.py`; tests on synthetic fixtures):
+  - without `--masters`: per score space and tau, the mean top-move mass and
+    the share of positions with a move at >= 90 %;
+  - with `--masters`: grid fit of (`tau`, `beta`, `eps`) per score space by
+    mean `KL(masters || p)`, the fixed `T_Elo = 16 tau`, and a fit of the
+    material-adaptive rule `tau(m) = k * sigma_u(m)` over a k grid;
+  - `sigma_u`: `wdl_data.sigma_by_bin` pools the within-position sd per
+    (material bin, depth) from multi-pass rows; the fit in
+    `calibrate_wdl_tau.py` currently calls the slope fallback instead
+    (`--sigma-cp`, default 10 cp, [estimate]).
 
 ### Open: calibration for the next pass
 
