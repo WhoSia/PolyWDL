@@ -1,0 +1,90 @@
+//! Reach-phase tests: the pure reach/tunnel/phase API through the public
+//! crate, the `plan-lanes` CLI, and the legacy invariance guard (default
+//! `build-book` / `plan-doe` output hashes are unchanged).
+
+use std::fs;
+use std::process::Command;
+
+use polywdl::sha256::sha256_hex;
+
+use polywdl::doe::config::{DoeConfig, Mode};
+use polywdl::doe::dag::{ChildEdge, DagNode, NodeStatus, ReachDag};
+use polywdl::doe::evalmap::{load, EvalMap, EvalRecord};
+use polywdl::doe::freq::FreqTable;
+use polywdl::polyglot::move_to_uci;
+use polywdl::reach::{
+    log_reach, log_score, log_sum_exp, plan_lanes, sharpness, tunnel_from, wdl_gap_u, LaneConfig,
+    Phase, PhaseCounts, TaskReason, TaskSource, TunnelConfig, OPENING_MAX_PLY,
+};
+use polywdl::weighting::{expected_score_u, Candidate, WeightConfig};
+use polywdl::zobrist::hash_fen_str;
+
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/lichess_v02_sample.jsonl"
+);
+const LINE_TSV: &str = include_str!("../fixtures/capture_line.tsv");
+
+/// SHA-256 of the default `build-book` output on the v0.2 fixture, recorded
+/// from the v0.9.5 code before the reach-phase work.
+const LEGACY_BOOK_SHA: &str = "d9630c0feac063b2cdc864b42f9c9a55bf9e4c9e7ad5a5814f03610ae053c809";
+/// SHA-256 of the default `plan-doe --max-tasks 50` plan and summary.
+const LEGACY_PLAN_SHA: &str = "334afb2090fc89940cb93867ddb6f072d60e8d38e32397efd2da12b1bb040b90";
+const LEGACY_SUMMARY_SHA: &str = "3e3dcffbfffe029d17ea89d26c93de6d25a678b27e4d7e5638ee2d207ab14687";
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("polywdl_{tag}_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Eval JSONL of the capture line: the line move (cp 0) plus the quiet
+/// alternative (cp -20), converted to White point of view.
+fn write_line_evals(path: &std::path::Path, last_ply: u32) {
+    let mut text = String::new();
+    for line in LINE_TSV
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let f: Vec<&str> = line.split('\t').collect();
+        let ply: u32 = f[0].parse().unwrap();
+        if ply > last_ply {
+            continue;
+        }
+        let white = f[1].split_whitespace().nth(1) == Some("w");
+        let mut pvs = vec![format!("{{\"line\":\"{}\",\"cp\":0}}", f[2])];
+        if f[3] != "-" {
+            let cp = if white { -20 } else { 20 };
+            pvs.push(format!("{{\"line\":\"{}\",\"cp\":{cp}}}", f[3]));
+        }
+        text.push_str(&format!(
+            "{{\"fen\":\"{} 0 1\",\"evals\":[{{\"pvs\":[{}],\"knodes\":100,\"depth\":14}}]}}\n",
+            f[1],
+            pvs.join(",")
+        ));
+    }
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn legacy_build_book_hash_is_unchanged() {
+    let dir = temp_dir("legacy_book");
+    let book = dir.join("book.bin");
+    let manifest = dir.join("book.manifest.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_polywdl"))
+        .args(["build-book", FIXTURE, "-o"])
+        .arg(&book)
+        .arg("--manifest")
+        .arg(&manifest)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = fs::read(&book).unwrap();
+    assert_eq!(sha256_hex(&bytes), LEGACY_BOOK_SHA);
+    assert_eq!(bytes.len(), 2080);
+}
+
