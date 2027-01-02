@@ -426,3 +426,42 @@ pub fn tunnel_from(
     tunnel
 }
 
+/// The main path and the tasks of a blocked tunnel: deepest blocked paths
+/// first (the next step toward the endgame), at most `beam` tasks.
+fn blocked_result(
+    mut blocked: Vec<(Vec<TunnelStep>, TaskReason)>,
+    frontier: Vec<(Vec<TunnelStep>, Position)>,
+    beam: usize,
+) -> (Vec<TunnelStep>, Vec<TunnelTask>) {
+    blocked.sort_by(|a, b| {
+        b.0.len()
+            .cmp(&a.0.len())
+            .then_with(|| path_order(&a.0, &b.0))
+    });
+    let path = blocked
+        .first()
+        .map(|(steps, _)| steps.clone())
+        .or_else(|| frontier.into_iter().next().map(|(steps, _)| steps))
+        .unwrap_or_default();
+    let mut tasks: Vec<TunnelTask> = Vec::new();
+    let mut seen: HashSet<u64> = HashSet::new();
+    for (steps, reason) in &blocked {
+        if tasks.len() >= beam {
+            break;
+        }
+        if let Some(last) = steps.last() {
+            if seen.insert(last.key) {
+                tasks.push(TunnelTask {
+                    key: last.key,
+                    fen: last.fen.clone(),
+                    ply: last.ply,
+                    pieces: last.pieces,
+                    reason: *reason,
+                    log_r: last.log_r,
+                });
+            }
+        }
+    }
+    (path, tasks)
+}
+
