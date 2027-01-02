@@ -153,3 +153,55 @@ pub fn summary_body(plan: &LanePlan, cfg: &DoeConfig, lc: &LaneConfig) -> String
     )
 }
 
+/// The whole plan: schema, summary, the three lanes and the tunnels.
+pub fn plan_json(plan: &LanePlan, cfg: &DoeConfig, lc: &LaneConfig) -> String {
+    let tunnels: Vec<String> = plan.tunnels.iter().map(tunnel_json).collect();
+    format!(
+        "{{\n \"schema\":\"{schema}\",\n \"tool\":\"polywdl\",\n \"version\":\"{version}\",\n\
+         \x20\"summary\":{summary},\n \"lanes\":{{\n  \
+         \"opening\":{opening},\n  \"middlegame\":{middlegame},\n  \"endgame\":{endgame}\n }},\n\
+         \x20\"tunnels\":[{tunnels}]\n}}\n",
+        schema = LANES_SCHEMA,
+        version = env!("CARGO_PKG_VERSION"),
+        summary = summary_body(plan, cfg, lc),
+        opening = lane_json(&plan.opening, "opening"),
+        middlegame = lane_json(&plan.middlegame, "middlegame"),
+        endgame = lane_json(&plan.endgame, "endgame"),
+        tunnels = tunnels.join(",")
+    )
+}
+
+/// The phase statistics document (`--summary`).
+pub fn summary_json(plan: &LanePlan, cfg: &DoeConfig, lc: &LaneConfig) -> String {
+    let w = &cfg.weight;
+    format!(
+        "{{\n \x20\"schema\": \"{schema}\",\n \x20\"tool\": \"polywdl\",\n \x20\"version\": \"{version}\",\n\
+         \x20\"params\": {{\n   \"mode\": \"{mode}\",\n   \"wdl_model\": \"{model}\",\n   \
+         \"tau\": {tau},\n   \"cutoff_delta_u\": {cutu},\n   \"cutoff_delta_cp\": {cutcp},\n   \
+         \"multipv\": {multipv},\n   \"max_ply\": {maxply},\n   \"endgame_max_ply\": {egply},\n   \
+         \"endgame_boost\": {egboost},\n   \"endgame_pieces\": {egpieces},\n   \
+         \"gap_scale\": {scale},\n   \"tunnel_anchors\": {anchors},\n   \"tunnel_beam\": {beam},\n   \
+         \"tunnel_min_depth\": {mindepth},\n   \"tunnel_max_steps\": {maxsteps},\n   \
+         \"max_tasks\": {maxtasks}\n \x20}},\n \x20\"summary\": {body}\n}}\n",
+        schema = LANES_SCHEMA,
+        version = env!("CARGO_PKG_VERSION"),
+        mode = cfg.mode.name(),
+        model = w.model.name(),
+        tau = num(w.tau),
+        cutu = num(w.cutoff_delta_u),
+        cutcp = w.cutoff_delta_cp,
+        multipv = cfg.multipv,
+        maxply = cfg.max_ply,
+        egply = cfg.endgame_max_ply,
+        egboost = num(cfg.endgame_boost),
+        egpieces = lc.endgame_pieces,
+        scale = num(lc.gap_scale),
+        anchors = lc.tunnel_anchors,
+        beam = lc.tunnel_beam,
+        mindepth = lc.tunnel_min_depth,
+        maxsteps = lc.tunnel_max_steps,
+        maxtasks = lc.max_tasks,
+        body = summary_body(plan, cfg, lc)
+    )
+}
+
