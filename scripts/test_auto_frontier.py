@@ -1,5 +1,9 @@
+import errno
 import os
 import sys
+import tempfile
+import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import auto_frontier as af  # noqa: E402
@@ -49,3 +53,75 @@ def test_state_round_trips(tmp_path):
     af.save_state(str(p), {"cycles": 2, "total_evals": 80, "limit": 50})
     assert af.load_state(str(p)) == {"cycles": 2, "total_evals": 80, "limit": 50}
     assert af.load_state(str(tmp_path / "missing.json"))["cycles"] == 0
+
+
+def lock_error(winerror=5):
+    """A Windows access-denied PermissionError as os.replace raises it."""
+    err = PermissionError(13, "access denied")
+    err.winerror = winerror
+    return err
+
+
+class ReplaceRetryTest(unittest.TestCase):
+    def run_replace(self, failures, error=None):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        master, staged = os.path.join(tmp, "master.jsonl"), os.path.join(tmp, "master.next.jsonl")
+        open(master, "w").write("a\nb\n")
+        open(staged, "w").write("a\nb\nc\n")
+        real_replace, state = os.replace, {"attempts": 0, "delays": []}
+
+        def flaky(src, dst):
+            if os.path.abspath(dst) == os.path.abspath(master):
+                state["attempts"] += 1
+                if state["attempts"] <= failures:
+                    raise error or lock_error()
+            return real_replace(src, dst)
+
+        with mock.patch.object(af, "replace_delay", lambda a: state["delays"].append(a) or 0.0):
+            with mock.patch.object(af.os, "replace", side_effect=flaky):
+                result = {"master": master, "staged": staged, "state": state}
+                try:
+                    af.replace_with_backup(master, staged)
+                    result["error"] = None
+                except OSError as err:
+                    result["error"] = err
+        return result
+
+    def test_a_locked_master_is_retried_then_replaced(self):
+        out = self.run_replace(failures=3)
+        self.assertIsNone(out["error"])
+        self.assertEqual(out["state"]["attempts"], 4)
+        self.assertEqual(out["state"]["delays"], [1, 2, 3])
+        self.assertEqual(open(out["master"]).read(), "a\nb\nc\n")
+        self.assertEqual(open(out["master"] + ".bak").read(), "a\nb\n")
+        self.assertFalse(os.path.exists(out["staged"]))
+
+    def test_exhausted_retries_keep_the_original_master_and_backup(self):
+        out = self.run_replace(failures=99)
+        self.assertIsInstance(out["error"], PermissionError)
+        self.assertEqual(out["state"]["attempts"], af.REPLACE_ATTEMPTS)
+        self.assertEqual(out["state"]["delays"], list(range(1, af.REPLACE_ATTEMPTS)))
+        self.assertEqual(open(out["master"]).read(), "a\nb\n")
+        self.assertEqual(open(out["master"] + ".bak").read(), "a\nb\n")
+        self.assertTrue(os.path.exists(out["staged"]))
+
+    def test_a_non_lock_oserror_is_raised_at_once(self):
+        out = self.run_replace(failures=1, error=OSError("disk full"))
+        self.assertIsInstance(out["error"], OSError)
+        self.assertEqual(out["state"]["attempts"], 1)
+        self.assertEqual(out["state"]["delays"], [])
+        self.assertEqual(open(out["master"]).read(), "a\nb\n")
+
+    def test_backoff_schedule_and_lock_error_codes(self):
+        self.assertEqual([af.replace_delay(i) for i in range(1, 10)],
+                         [0.25, 0.5, 1.0, 2.0, 4.0, 4.0, 4.0, 4.0, 4.0])
+        self.assertTrue(af.is_lock_error(lock_error(5)))
+        for code in (5, 32, 33):
+            err = OSError("sharing")
+            err.winerror = code
+            self.assertTrue(af.is_lock_error(err), code)
+        self.assertFalse(af.is_lock_error(OSError(errno.ENOENT, "missing")))
+        self.assertTrue(af.is_lock_error(OSError(errno.EBUSY, "busy")))
+        self.assertTrue(af.is_lock_error(OSError(errno.EPERM, "denied")))
+        self.assertFalse(af.is_lock_error(ValueError("not an os error")))
