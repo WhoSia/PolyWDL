@@ -22,6 +22,22 @@ import engine_meta
 from uci_records import board_for, evaluate, needed_lines
 
 
+def start_engine(args):
+    """Start the UCI engine and apply the Threads/Hash options."""
+    engine = chess.engine.SimpleEngine.popen_uci(args.engine, timeout=args.timeout)
+    options = {"Threads": args.threads, "Hash": args.hash}
+    engine.configure({k: v for k, v in options.items() if k in engine.options})
+    return engine
+
+
+def close_quietly(engine):
+    """Close the engine; an engine that already died is not an error here."""
+    try:
+        engine.close()
+    except Exception:
+        pass
+
+
 def finished_keys(path, rows):
     """Keys already in `path`. A torn last line (killed run) is cut off."""
     if not os.path.exists(path):
@@ -79,14 +95,12 @@ def main(argv=None):
     written = failed = 0
     began = None
     if batch:
-        engine = chess.engine.SimpleEngine.popen_uci(args.engine, timeout=args.timeout)
+        engine = start_engine(args)
         try:
             name = engine.id.get("name", "unknown")
             meta = engine_meta.start(meta, wanted, name)
             engine_meta.save(args.out, meta)
             began = time.monotonic()
-            options = {"Threads": args.threads, "Hash": args.hash}
-            engine.configure({k: v for k, v in options.items() if k in engine.options})
             with open(args.out, "a", encoding="utf-8", newline="\n") as out:
                 for row in batch:
                     try:
@@ -102,7 +116,7 @@ def main(argv=None):
                     out.flush()
                     written += 1
         finally:
-            engine.close()
+            close_quietly(engine)
             if meta is not None and began is not None:
                 meta["runs"][-1].update(
                     seconds=round(time.monotonic() - began, 3), written=written, failed=failed
