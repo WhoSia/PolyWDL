@@ -103,3 +103,84 @@ the pair sits. Both rows are SF19 mat 78, at tau 1 and tau 5:
 So "25 cp is about 27x at tau 1" holds only for the second pair; for the
 first it is 7.9x. A centipawn gap has no single weight ratio: state the
 baseline pair.
+
+## 3. Bradley-Terry / Elo reading of tau
+
+Take the Elo expected score
+
+```text
+E(D) = 1 / (1 + 10^(-D / 400))            D = Elo difference
+```
+
+Near `D = 0`, `dE/dD = ln(10) / 1600 = 1.4391e-3` per Elo, so with `u = 100 E`
+the utility slope is `du/dD = 100 ln(10) / 1600 = ln(10)/16 = 0.14391` pt per
+Elo. Write the softmax in base 10 and match it to a Bradley-Terry model in
+Elo form, `p_i ∝ 10^(D_i / T)`:
+
+```text
+exp(du / tau) = 10^(du / (tau ln 10)) = 10^(D / T)
+=>  T = tau ln(10) / (ln(10)/16) = 16 tau     (T in Elo)
+    tau = T / 16 = 0.0625 T
+```
+
+`T` is the Elo gap that changes a move's relative odds by 10x. The gap that
+doubles the odds is `T log10 2 = 4.82 tau` Elo, the gap that changes the odds
+e-fold is `T / ln 10 = 6.95 tau` Elo, and the half-life `tau ln 2` is the same
+4.82 tau Elo.
+
+| tau (pt) | T (Elo per 10x odds) | odds x2 (Elo) | odds xe (Elo) | half-life (pt) |
+|---:|---:|---:|---:|---:|
+| 1.0 | 16 | 4.8 | 6.95 | 0.693 |
+| 2.0 | 32 | 9.6 | 13.9 | 1.386 |
+| 2.5 | 40 | 12.0 | 17.4 | 1.733 |
+| 3.0 | 48 | 14.5 | 20.8 | 2.079 |
+| 5.0 | 80 | 24.1 | 34.7 | 3.466 |
+| 25.0 | 400 | 120.4 | 173.7 | 17.33 |
+
+- The Elo expected-score curve itself is `T = 400`, i.e. **tau 25 pt**. So
+  tau 1.0 is a 16-Elo scale, 25x sharper than Elo's own expectation odds, and
+  tau 5.0 is 80 Elo: still 5x sharper.
+- Check on the 25 cp pair: 2.06 pt is 14.3 Elo, an Elo odds ratio of 1.086
+  (52.06 % vs 47.94 %). The softmax gives 7.87 : 1 at tau 1 (7.2x the Elo
+  odds) and 1.51 : 1 at tau 5 (1.39x). In log-odds the overstatement is
+  exactly 25 / tau, because `d logit(E)/dE = 4` at `E = 0.5` gives
+  `d logit(E) = du / 25` near balance.
+- This is a reading of the scale, not a claim that move choice follows Elo
+  expectations; it puts "tau 5" in a unit chess players already use.
+
+## 4. Engine-specific scale: one tau cannot serve every engine
+
+`u` comes from a WDL fit (`a(m), b(m)`) that belongs to an engine version.
+SF19 and SF17.1 have different fits, so the same cp gap buys a different `u`:
+
+| Material | SF19 a | SF19 b | SF19 du(0 -> 25) | SF171 a | SF171 b | SF171 du(0 -> 25) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 78 | 283.33 | 71.20 | 2.06 | 378.49 | 106.48 | 2.67 |
+| 58 | 304.16 | 60.61 | 1.04 | 377.43 | 70.94 | 0.84 |
+| 38 | 311.71 | 57.98 | 0.81 | 376.47 | 64.83 | 0.60 |
+| 17 | 343.77 | 62.17 | 0.73 | 379.21 | 64.13 | 0.55 |
+
+- At mat 78 the same tau 1 gives SF17.1 `exp(2.67)` = 14.4 : 1 for a 25 cp gap
+  against SF19's 7.9 : 1: 1.8x sharper on the same book.
+- At mat 17 the order reverses: 25 cp is 2.07 : 1 on SF19 and 1.74 : 1 on
+  SF17.1. The curves cross, so no single rescaling serves both engines at
+  every material.
+- **Lc0** prints (W, D, L) straight from its value head, so `u = 100 (W + D/2)`
+  needs no `cp -> WDL` fit and the SF19 (a, b) mapping and its calibrated tau
+  do not carry over. Its slot stays reserved until an Lc0 measurement exists.
+
+`src/wdl.rs` `ENGINE_SCALES` states the contract:
+
+| engine | WDL fit | adaptive tau | state |
+|---|---|---:|---|
+| `sf19` | SF19 | 5.0 | measured ([`WDL_TAU_ADAPTIVE.md`](WDL_TAU_ADAPTIVE.md)) |
+| `sf171` | SF171 | 1.0 | not re-measured, keeps the production tau |
+| `lc0` | none | 1.0 | reserved: `model_for_engine("lc0")` errors |
+
+`engine_scale()` rejects unknown engines, and `--profile adaptive` pins its
+tau to `engine_scale("sf19").adaptive_tau` (a test ties the two). Every pass of
+the ledger (`polywdl.history.v1`) records `sf_ver` and `source`, so passes
+from different engines can be told apart and must not share one tau. Not wired
+yet: `build-book` still takes `--tau` by hand, and there is no automatic
+`sf_ver -> ENGINE_SCALES` lookup (ledger tags read `sf_19`; the model keys
+are `sf19`).
