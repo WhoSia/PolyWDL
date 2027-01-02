@@ -2,6 +2,31 @@
 
 ## 1.0.0 (unreleased)
 
+- Reach-phase planning (v1.0): `polywdl plan-lanes EVAL.jsonl [--out PLAN.json]
+  [--summary OUT.json]` splits the frontier into three lanes and reports phase
+  statistics. `log_r` is `ln` of the book reach (log-sum-exp over the
+  transposition DAG, no underflow); `gap_u` is the WDL expected-score gap of
+  the best and second-best move, `sharp = 1/(1+gap/gap_scale)` and the
+  middlegame lane is ordered by `ln R + ln sharp`; phases are `endgame`
+  (`pieces <= endgame_pieces`, material first), `opening` (`ply <= 24`) and
+  `middlegame`; the endgame tunnel is a capture-first, top-PV beam descent
+  from the highest-reach middlegame anchors to `<= endgame_pieces` pieces,
+  with missing (or too shallow) positions as its tasks. Summary JSON adds
+  `phase_counts`, `min_pieces`, `max_ply_seen`, `lane_counts`, `tunnels`.
+  `fixtures/capture_line.tsv`, `docs/REACH_PHASE_V1_0.md`.
+- `scripts/auto_frontier.py --policy reach-phase`: 60/25/15 opening /
+  middlegame / endgame lane budget with automatic redistribution (no wasted
+  budget), lane MultiPV 5/3/2, successive halving for the middlegame lane
+  (`--screen-depth 10`, `--deep-depth 16`, `--promote-ratio 0.2`; opening and
+  tunnel tasks go straight to the deep depth), rolling `master.bak` before
+  each replace, build policy (`--build-every-new 200`, `--build-every-cycles
+  5`, final build on exit) and phase/build statistics in `state.json`
+  (`phase_counts`, `min_pieces`, `lane_allocs`, `promoted`,
+  `last_build_evals`, `cycle_history`). `--policy legacy` (default) and the
+  `plan-doe`/`build-book` output hashes are unchanged. Child plan/build
+  stdout is captured per cycle instead of flooding the console. Tests:
+  `scripts/test_reach_phase.py`, `tests/reach_phase.rs`.
+
 - Server deep-50 snapshot WAVE 66 (`server-deep50-w66-20270102`): 20,094
   positions, 31,251 entries, 500,016 B, max_ply 50, built from 32,244 Stockfish 19
   depth-14 evaluations (12,569-position seed + 19,675 new wave evaluations),
