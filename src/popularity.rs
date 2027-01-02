@@ -16,6 +16,8 @@ use crate::json_fields::{self, Object};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Popularity {
     shares: HashMap<u64, HashMap<String, f64>>,
+    /// SHA-256 of the file, set by `load` (recorded in the build manifest).
+    sha256: Option<String>,
 }
 
 impl Popularity {
@@ -31,12 +33,21 @@ impl Popularity {
                 parse_line(&line).map_err(|e| format!("line {}: {e}", number + 1))?;
             shares.entry(key).or_insert(moves);
         }
-        Ok(Self { shares })
+        Ok(Self {
+            shares,
+            sha256: None,
+        })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
-        let file = std::fs::File::open(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-        Self::from_reader(std::io::BufReader::new(file))
+        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+        let mut table = Self::from_reader(&bytes[..])?;
+        table.sha256 = Some(crate::sha256::sha256_hex(&bytes));
+        Ok(table)
+    }
+
+    pub fn sha256(&self) -> Option<&str> {
+        self.sha256.as_deref()
     }
 
     /// Share of `uci` among the cached moves of `key`; 0 when unknown.
