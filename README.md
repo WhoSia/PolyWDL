@@ -201,6 +201,7 @@ the v0.2 two-pass streaming builder, its manifest and verification results.
 | v1.0 | `plan-doe --mode freq-novelty` (frequency + novelty frontier) | [FREQ_NOVELTY_V1_0.md](docs/FREQ_NOVELTY_V1_0.md) |
 | v1.0 | `plan-lanes`: reach-phase lanes (log reach, sharpness, phases, endgame tunnel) and `auto_frontier.py --policy reach-phase` | [REACH_PHASE_V1_0.md](docs/REACH_PHASE_V1_0.md) |
 | v0.10.0 | release milestone (version `0.10.0`, source/tooling only — no `.bin` asset change): reach-phase lanes, runner retry, tunnel dedupe, WAVE 100 / 150+ roadmap | [CHANGELOG.md](CHANGELOG.md) |
+| v0.11 | adaptive width/depth from Lichess statistics (`plan-adaptive`, `--profile adaptive`), append-only `eval_history.jsonl` (`history-append`, `history-materialize`), classical opening coverage gate | [ADAPTIVE_LICHESS_STAT_V1.md](docs/ADAPTIVE_LICHESS_STAT_V1.md) |
 
 Per-version history and measurements are in [CHANGELOG.md](CHANGELOG.md),
 [DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md),
@@ -232,6 +233,41 @@ python3 scripts/auto_frontier.py --policy reach-phase --master master.jsonl \
     --limit 40 --screen-depth 10 --deep-depth 16 --promote-ratio 0.2
 ```
 
+### Adaptive width and depth, and the coverage gate (recommended)
+
+A fixed top-k cap cuts main lines: `tier-s` (`top_k: 2`) holds only `c5`/`e5`
+after `1. e4` and drops the Najdorf `6. Bg5` (0 of 30 classical lines covered
+in the WAVE 66 book). The adaptive path replaces the cap with Lichess
+statistics and a value-of-information plan, and gates every build on a
+classical opening suite:
+
+```sh
+# Lichess statistics cache (public explorer, 1 request per 1.1 s)
+python3 scripts/lichess_fetch.py tasks.jsonl -o lichess_stats.jsonl --endpoint masters
+# per-position evaluation width (MultiPV 2..8) and depth (10..20)
+polywdl plan-adaptive tasks.jsonl --stats lichess_stats.jsonl -o todo.jsonl --max-ply 50
+# the todo row carries its own multipv / min_depth (run_stockfish_todo follows them)
+python3 scripts/run_stockfish_todo.py todo.jsonl -o wave.jsonl --engine stockfish
+# append-only ledger: never overwrite a pass; materialize the build view + report
+polywdl history-append -o eval_history.jsonl wave.jsonl --source server --sf-ver sf_19
+polywdl history-materialize eval_history.jsonl -o master.jsonl --report history_report.json
+# adaptive profile: no top-k cap, no blunder cut, every PV line kept (multipv 0 = all)
+polywdl build-book master.jsonl -o book.bin --profile adaptive --max-ply 50
+# hard gates: structure + reachability, then the classical opening coverage
+python3 scripts/audit_book.py book.bin --strict
+python3 scripts/check_classical_coverage.py book.bin --evals master.jsonl
+```
+
+- `--profile adaptive` is the recommended build profile. `tier-s`/`tier-m`/
+  `tier-l` (top-k 2/3/3) remain for reproducing earlier assets only.
+- `build-book` keeps at most `--multipv` PV lines of a record (default 5);
+  `multipv: 0` in the adaptive profile keeps every one.
+- `check_classical_coverage.py --evals master.jsonl` classifies each missing
+  move as `rebuild_recoverable` (the eval already holds it: rebuild with
+  `--profile adaptive`) or `needs_eval` (the engine never returned it: evaluate
+  that position again with `plan-adaptive`). Full guide:
+  [ADAPTIVE_LICHESS_STAT_V1.md](docs/ADAPTIVE_LICHESS_STAT_V1.md).
+
 ## Honest limits
 
 - **The `.bin` stores relative move weights only** — no absolute WDL, no DTZ,
@@ -244,6 +280,10 @@ python3 scripts/auto_frontier.py --policy reach-phase --master master.jsonl \
   6–7 via a probe/API) for endings and the `.bin` for openings and the
   transition. Size math, collisions and format limits:
   [`docs/SYZYGY_AND_POLYGLOT_BIN_20270101.md`](docs/SYZYGY_AND_POLYGLOT_BIN_20270101.md).
+- **The old `tier-s`/`tier-m`/`tier-l` presets are narrow** (fixed top-k
+  2/3/3): they cut main lines (the WAVE 66 `tier-s` book misses `6. Bg5`, the
+  `1. e4` French/Caro-Kann/Scandinavian/Pirc/Modern replies and every `1. d4`
+  line). Use `--profile adaptive` and the coverage gate above.
 - **The rolling deep-50 book is a laptop build** (SF19 depth 14, `tier-s`
   rule, 14,689 positions). The Tier S/M/L targets (295k / 500k / 1.5M
   positions) and the deep-40/deep-50 cost envelopes assume server-class
@@ -296,16 +336,23 @@ src/cli_doe.rs        polywdl plan-doe / tiers CLI
 src/reach.rs          v1.0 reach-phase: log reach, sharpness, phases, endgame tunnel
 src/reach_json.rs     plan-lanes plan/summary JSON (polywdl.lanes.v1)
 src/cli_lanes.rs      polywdl plan-lanes CLI
+src/adaptive.rs       Lichess statistics cache, adaptive-v1 profile, VOI width/depth plan
+src/cli_adaptive.rs   polywdl plan-adaptive CLI (polywdl.adaptive_todo.v1 / summary)
+src/history.rs        append-only eval ledger: pass record, select, consensus, report
+src/cli_history.rs    polywdl history-append / history-materialize CLI
 profiles/tier_profiles.json      Tier S/M/L presets (polywdl.tiers.v1)
 profiles/worker_profiles.json    worker routes server/laptop/both (polywdl.workers.v1)
 profiles/deep_profiles.json      deep-40/deep-50 recipes (polywdl.deep_profiles.v1)
 profiles/engine_pins.json        Stockfish 19 SHA-256 pins
+profiles/adaptive_profiles.json  adaptive-v1 planner profile (polywdl.adaptive.v1)
 scripts/audit_book.py            book auditor (stdlib + optional python-chess BFS)
 scripts/bench_vs_gmopenings.py   head-to-head benchmark against GMopenings.bin
 scripts/make_freq_table.py       Polyglot book / Lichess explorer cache -> freq JSONL
 scripts/run_laptop_worker.ps1    dry-run-first laptop lease helper
 scripts/frontier_todo.py         plan-doe --tasks rows -> stockfish todo rows
-scripts/auto_frontier.py         self-driving plan-evaluate-merge-build loop (legacy / reach-phase)
+scripts/auto_frontier.py         self-driving plan-evaluate-merge-build loop (legacy / reach-phase), lock per --work
+scripts/lichess_fetch.py         Lichess opening explorer -> offline statistics cache (stdlib)
+scripts/check_classical_coverage.py  classical opening coverage gate (suite: fixtures/classical_lines.tsv)
 scripts/verify_shard.py          shard verifier (grid contributors)
 scripts/verify_status.py         status JSON vs .bin (bytes, sha256, positions, entries)
 data/server_deep50_status.json   server deep-50 WAVE 66 status
@@ -326,6 +373,8 @@ python3 scripts/test_bench_vs_gmopenings.py
 python3 scripts/test_make_freq_table.py
 python3 scripts/test_verify_status.py
 python3 scripts/test_reach_phase.py
+python3 scripts/test_check_classical_coverage.py
+python3 -m pytest -q scripts
 ```
 
 ## v0.9.8: check, merge, and join
