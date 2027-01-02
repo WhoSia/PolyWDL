@@ -62,3 +62,77 @@ docs/LEADERBOARD.md, docs/leaderboard.json     generated ranking                
 - Sizes here stay git-sized: a 400-position shard is a few hundred KiB. When a wave grows
   past ~50 shards, its queue moves to a Release asset (`queue-wNN.zip`) and git keeps only
   the manifest hashes; the layout above does not change.
+
+## 4. Shard lifecycle
+
+`open → claimed → submitted → verified → merged`
+
+State is a pure function of the files at HEAD — `shard_claim.state(root, shard, now)` — and
+the first matching rule wins (same spirit as `scripts/render_progress.py`):
+
+1. **verified** — `grid/verified/<shard>.json` exists and its `sha256` equals the SHA-256 of
+   `grid/submissions/<receipt.submission>`, its `meta_sha256` equals that meta, and its
+   `manifest_sha256` equals the current manifest (editing either file voids the receipt,
+   exactly as in `grid_common.verified()`).
+2. **submitted** — a `grid/submissions/<shard>.<handle>.jsonl` exists and is not yet audited.
+3. **claimed** — a `grid/claims/<shard>.<handle>.json` has `claimed_at` at most 5 minutes in
+   the future and at most **24 h** old; the earliest live claim is the holder; expired claims
+   are ignored.
+4. **open** — none of the above. A handle named in a `grid/failed/<shard>.<handle>.json`
+   (or in a handle-wide ban) is refused by `shard_claim.blocked(root, shard, handle)` and
+   cannot claim the shard; the shard itself stays open to everyone else.
+
+- **Lease: 24 h, 1-shot.** `claimed_at` is ISO-8601 UTC, zone required. A claim file is
+  write-once (`open(..., "x")`); a handle holds at most one live lease at a time. A lease
+  never renews: after 24 h the shard is `open` to any other handle even if the first worker
+  still runs. A late submission still verifies — duplicate work wastes compute, never
+  corrupts (the legacy grid's rule). `verified` is terminal: a verified shard is never
+  leased again.
+- **Quarantine.** A spot-check mismatch writes `grid/failed/<shard>.<handle>.json`; that
+  handle can never submit that shard again and the shard returns to `open` for everyone
+  else. `--quarantine-contributor` (off by default, as in `docs/SPOT_CHECK.md`) writes the
+  same record for every shard of the handle. Inconclusive audits ban nobody; deleting the
+  record lifts the ban.
+- **merged** is not a file state: a verified submission that passed the spot-check is
+  appended to the ledger and built into a `.bin` release (§9).
+- **Leasing without a server.** The worker writes `grid/claims/<shard>.<handle>.json` locally;
+  an outside contributor opens a PR with that single file, the maintainer's own machines
+  commit it directly. Merge order is the lock: if two PRs claim one shard, the first merged
+  wins and the other is closed. `claim` refuses a shard that is not open and prints the
+  holder and `expires_at`.
+- **Claim file:** `{"shard_id":"s0001","contributor":"alice","claimed_at":"2027-01-03T01:00:00Z"}`
+  — the legacy `grid_common` claim shape, so old tools can read it.
+
+## 5. Submission bundle
+
+Stem `<shard>.<handle>` (e.g. `s0001.alice`). Three files in `grid/submissions/`, plus the
+existing commit-reveal pair:
+
+1. **`s0001.alice.jsonl` — the runner output, byte-for-byte unchanged.** One Lichess-schema
+   record per task position:
+   `{"fen":"…","evals":[{"pvs":[{"cp":36,"line":"e2e4 e7e5 …"}],"knodes":282,"depth":14}]}`
+   (a mate line uses `"mate"` instead of `"cp"`). No re-encoding and no edits: the spot-check
+   re-runs the same runner settings and compares values exactly. 4-field FENs stay as the
+   runner wrote them; key checks use `uci_records.board_from_fen`.
+2. **`s0001.alice.meta.json` — `polywdl.at_home_submission.v1`:**
+
+```json
+{"schema":"polywdl.at_home_submission.v1","shard_id":"s0001","contributor":"alice",
+ "claimed_at":"2027-01-03T01:00:00Z","submitted_at":"2027-01-03T01:41:09Z",
+ "manifest_sha256":"…","shard_sha256":"…",
+ "jsonl":{"name":"s0001.alice.jsonl","sha256":"…","bytes":412345,"lines":312},
+ "engine":{"name":"Stockfish 19","version":"19","sha256":"…","threads":1,"hash_mb":64,"depth":14,"multipv":5},
+ "engine_meta":{"file":"s0001.alice.engine.json","sha256":"…"},
+ "commit":{"file":"at_home/grid/commits/s0001.alice.json","commitment":"…"}}
+```
+
+3. **`s0001.alice.engine.json`** — the runner's `evals.jsonl.engine.json` sidecar copied
+   unchanged. Its `identity.command` must contain `"sha256:<engine.sha256>"`.
+4. **`grid/commits/s0001.alice.json` + `grid/reveals/s0001.alice.nonce`** — the existing
+   `commit_submission.py` pair. The commit PR is merged **before** the maintainer draws the
+   seed; the reveal travels with the submission. Git history is the ordering evidence.
+
+`shard_claim.py bundle` copies the runner file, copies the sidecar, writes the meta and runs
+`commit_submission.py commit`; it never edits a value. On the maintainer's own machines the
+maintainer commits the bundle directly; an outside contributor commits it on their branch
+and opens the PR.
