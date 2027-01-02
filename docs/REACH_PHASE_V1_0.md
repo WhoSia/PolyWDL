@@ -40,3 +40,27 @@ flags as `plan-doe`), then adds:
 | `--tunnel-max-tasks` | 0 | tunnel task cap over all anchors (0 = no cap) |
 | `--max-tasks` | 500 | most tasks kept in each lane list |
 
+### Reach in log space
+
+`R(s)` is the book reach probability: the sum over every book path from the
+start position of the product of the kept-move probabilities `q(m|p) =
+weight / quant_sum` (the WDL softmax of `weighting.rs`). `plan-lanes` merges
+paths with `log_sum_exp` while walking the DAG in `(ply, key)` order, so
+`log_r(s) = ln R(s)` stays finite for a deep node whose linear product
+underflows to 0 (`log_reach` in `src/reach.rs`).
+
+### Gap, sharpness and the reach x sharpness score
+
+`gap(s)` is `u(top1) - u(top2)` of the position's stored eval record in WDL
+expected-score points (`u = 100 * (W + D/2)`, SF19 model); `None` for a
+single-candidate (forced) move. A small gap is a sharp contest:
+
+```text
+sharp(s) = 1 / (1 + gap(s) / gap_scale)      # 0 for a forced move
+score(s) = ln R(s) + ln sharp(s)             # -inf when sharp is 0
+```
+
+For a pending (unevaluated) task the gap of its **parent** — the evaluated
+position whose kept move created it — is used: the decision that produced the
+child was sharp or forced.
+
