@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Classical opening coverage gate for a Polyglot .bin book.
 
+Role: the full-line gate over `fixtures/classical_lines.tsv` (exit status 0
+only when lines are covered); the per-move classic openings checklist report is
+`check_opening_coverage.py`.
+
 Walks a smoke suite of classical opening lines (`fixtures/classical_lines.tsv`)
 through the book and reports, for every line, how many plies are covered and
 which move is the first one missing. A line passes only when every ply of it is
