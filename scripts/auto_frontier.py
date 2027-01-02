@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Self-driving frontier loop: plan -> evaluate -> merge -> build, repeated.
+
+One cycle:
+  1. plan-doe     freq-novelty frontier with the endgame ply rule
+  2. frontier_todo  tasks -> Stockfish todo (first `limit` tasks)
+  3. run_stockfish_todo  evaluate the todo into a wave file
+  4. merge-evals  master + wave -> master (deepest record per key)
+  5. build-book   master -> book (same ply rule as the planner)
+
+The per-cycle `limit` adapts to yield: when a cycle adds many new positions
+per evaluation it grows, when it adds few it shrinks. Stops on a stop file,
+a cycle cap, an evaluation budget, or an empty frontier. State is kept in
+JSON so a restarted run resumes the cycle count.
+
+Stdlib only. Policy helpers are pure so tests can exercise them directly.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def plan_argv(bin_, master, freq, work, cfg):
+    """argv for plan-doe under the endgame ply rule."""
+    return [
+        bin_, "plan-doe", master,
+        "--mode", "freq-novelty", "--freq", freq,
+        "--max-ply", str(cfg["max_ply"]),
+        "--endgame-pieces", str(cfg["endgame_pieces"]),
+        "--endgame-max-ply", str(cfg["endgame_max_ply"]),
+        "--endgame-boost", str(cfg["endgame_boost"]),
+        "--max-tasks", str(cfg["max_tasks"]),
+        "--tasks", os.path.join(work, "tasks.jsonl"),
+        "--summary", os.path.join(work, "plan.summary.json"),
+    ]
+
+
+def build_argv(bin_, master, book, cfg):
+    """argv for build-book; the ply flags must match plan_argv."""
+    return [
+        bin_, "build-book", master, "-o", book,
+        "--max-ply", str(cfg["max_ply"]),
+        "--endgame-pieces", str(cfg["endgame_pieces"]),
+        "--endgame-max-ply", str(cfg["endgame_max_ply"]),
+        "--multipv", str(cfg["multipv"]),
+    ]
+
+
+def next_limit(prev, new_positions, evaluated, lo, hi):
+    """Adapt the per-cycle evaluation limit to last cycle's yield.
+
+    yield = new positions per evaluation. Above 0.5 the frontier is still
+    productive, so grow 25%. Below 0.1 it is saturating, so shrink 25%.
+    Otherwise hold. The result is clamped to [lo, hi].
+    """
+    if evaluated <= 0:
+        return max(lo, min(hi, prev))
+    y = new_positions / evaluated
+    if y > 0.5:
+        nxt = int(prev * 1.25) + 1
+    elif y < 0.1:
+        nxt = int(prev * 0.75)
+    else:
+        nxt = prev
+    return max(lo, min(hi, nxt))
+
+
+def budget_exhausted(state, cfg):
+    """True when the cycle cap or the total evaluation budget is used up."""
+    if cfg["max_cycles"] and state["cycles"] >= cfg["max_cycles"]:
+        return "max_cycles"
+    if cfg["max_total_evals"] and state["total_evals"] >= cfg["max_total_evals"]:
+        return "max_total_evals"
+    return None
+
+
+def count_lines(path):
+    if not os.path.exists(path):
+        return 0
+    with open(path, "rb") as f:
+        return sum(1 for line in f if line.strip())
+
+
+def run(argv, log):
+    log(" ".join(argv))
+    subprocess.run(argv, check=True)
+
+
+def load_state(path):
+    if os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    return {"cycles": 0, "total_evals": 0, "limit": None}
+
+
+def save_state(path, state):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp, path)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--master", required=True, help="evaluation master JSONL (updated in place)")
+    ap.add_argument("--freq", required=True, help="gm.freq.jsonl from make_freq_table.py")
+    ap.add_argument("--work", required=True, help="scratch directory for this loop")
+    ap.add_argument("--book", required=True, help="Polyglot .bin to rebuild each cycle")
+    ap.add_argument("--bin", default=os.path.join(ROOT, "target", "release", "polywdl"))
+    ap.add_argument("--stockfish", nargs="+", default=["stockfish"])
+    ap.add_argument("--stop-file", default=None, help="touch this file to stop after the current cycle")
+    ap.add_argument("--max-ply", type=int, default=50)
+    ap.add_argument("--endgame-pieces", type=int, default=12)
+    ap.add_argument("--endgame-max-ply", type=int, default=120)
+    ap.add_argument("--endgame-boost", type=float, default=2.0)
+    ap.add_argument("--multipv", type=int, default=5)
+    ap.add_argument("--max-tasks", type=int, default=3000)
+    ap.add_argument("--limit", type=int, default=40, help="starting evaluations per cycle")
+    ap.add_argument("--limit-min", type=int, default=20)
+    ap.add_argument("--limit-max", type=int, default=400)
+    ap.add_argument("--depth", type=int, default=14)
+    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--hash", type=int, default=64)
+    ap.add_argument("--max-cycles", type=int, default=0, help="0 = no cycle cap")
+    ap.add_argument("--max-total-evals", type=int, default=0, help="0 = no evaluation cap")
+    args = ap.parse_args(argv)
+
+    cfg = {
+        "max_ply": args.max_ply, "endgame_pieces": args.endgame_pieces,
+        "endgame_max_ply": args.endgame_max_ply, "endgame_boost": args.endgame_boost,
+        "multipv": args.multipv, "max_tasks": args.max_tasks,
+        "max_cycles": args.max_cycles, "max_total_evals": args.max_total_evals,
+    }
+    os.makedirs(args.work, exist_ok=True)
+    state_path = os.path.join(args.work, "state.json")
+    state = load_state(state_path)
+    if state["limit"] is None:
+        state["limit"] = args.limit
+
+    def log(msg):
+        print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+    while True:
+        if args.stop_file and os.path.exists(args.stop_file):
+            log("stop file present; exiting")
+            break
+        why = budget_exhausted(state, cfg)
+        if why:
+            log(f"budget reached: {why}; exiting")
+            break
+
+        cycle = state["cycles"] + 1
+        wdir = os.path.join(args.work, f"cycle{cycle:04d}")
+        os.makedirs(wdir, exist_ok=True)
+        log(f"cycle {cycle}: limit={state['limit']}")
+
+        run(plan_argv(args.bin, args.master, args.freq, wdir, cfg), log)
+        n_tasks = count_lines(os.path.join(wdir, "tasks.jsonl"))
+        if n_tasks == 0:
+            log("frontier empty; exiting")
+            break
+
+        todo = os.path.join(wdir, "todo.jsonl")
+        run([sys.executable, os.path.join(HERE, "frontier_todo.py"),
+             os.path.join(wdir, "tasks.jsonl"), "-o", todo,
+             "--multipv", str(args.multipv), "--min-depth", str(args.depth),
+             "--limit", str(state["limit"])], log)
+
+        wave = os.path.join(wdir, "wave.jsonl")
+        run([sys.executable, os.path.join(HERE, "run_stockfish_todo.py"), todo,
+             "-o", wave, "--engine", *args.stockfish, "--depth", str(args.depth),
+             "--threads", str(args.threads), "--hash", str(args.hash),
+             "--limit", "0"], log)
+        evaluated = count_lines(wave)
+
+        before = count_lines(args.master)
+        merged = os.path.join(wdir, "master.next.jsonl")
+        run([args.bin, "merge-evals", "-o", merged, args.master, wave], log)
+        os.replace(merged, args.master)
+        new_positions = count_lines(args.master) - before
+
+        book_tmp = args.book + ".tmp"
+        run(build_argv(args.bin, args.master, book_tmp, cfg), log)
+        os.replace(book_tmp, args.book)
+
+        state["cycles"] = cycle
+        state["total_evals"] += evaluated
+        state["limit"] = next_limit(state["limit"], new_positions, evaluated,
+                                    args.limit_min, args.limit_max)
+        save_state(state_path, state)
+        log(f"cycle {cycle} done: evaluated={evaluated} new={new_positions} "
+            f"next_limit={state['limit']} total_evals={state['total_evals']}")
+
+    save_state(state_path, state)
+
+
+if __name__ == "__main__":
+    main()
