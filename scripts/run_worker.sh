@@ -45,3 +45,5 @@ python3 scripts/run_stockfish_todo.py "$TODO" -o "$OUT" --engine "$ENGINE" \
 echo "bundle for $SID, commit these files only:"
 python3 scripts/shard_claim.py --root "$ROOT" bundle --shard "$SID" --handle "$HANDLE" \
   --evals "$OUT" --engine "$ENGINE" --hash "$HASH"
+echo "after the commit PR is merged, reveal the nonce with the submission:"
+echo "  python3 scripts/commit_submission.py reveal $OUT --root $ROOT"
