@@ -3,6 +3,7 @@ import os
 import sys
 
 import chess
+import pytest
 import chess.polyglot
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -100,3 +101,98 @@ def test_transposition_pair_is_seeded_from_both_parents():
         moves = seq.split()
         parent = seed._board_from_san(" ".join(moves[:-1]))
         assert moves[-1] in theory.get(cp.zobrist_hash(parent), []), seq
+
+
+# --- tablebase contract, masters auto-detect, JSON theory -------------------
+
+def fake_tb(payload):
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        return payload
+    fetch.calls = calls
+    return fetch
+
+
+def test_tablebase_win_keeps_the_fastest_losing_reply():
+    small = chess.Board("8/8/8/4k3/8/8/4K3/6Q1 w - - 0 1")  # 4 pieces
+    payload = {"category": "win", "moves": [
+        {"uci": "g1g2", "category": "win", "dtz": 30},
+        {"uci": "g1e3", "category": "loss", "dtz": 9},
+        {"uci": "g1h2", "category": "loss", "dtz": 4},
+    ]}
+    assert seed.tablebase_best(small, fake_tb(payload)) == ["g1h2"]
+
+
+def test_tablebase_draw_keeps_all_draw_moves():
+    small = chess.Board("8/8/8/4k3/8/8/4K3/6Q1 w - - 0 1")
+    payload = {"category": "draw", "moves": [
+        {"uci": "g1a7", "category": "draw"},
+        {"uci": "g1b6", "category": "win"},
+        {"uci": "g1c5", "category": "draw"},
+    ]}
+    assert seed.tablebase_best(small, fake_tb(payload)) == ["g1a7", "g1c5"]
+
+
+def test_tablebase_loss_keeps_the_longest_defence():
+    small = chess.Board("8/8/8/4k3/8/8/4K3/6Q1 b - - 0 1")
+    payload = {"category": "loss", "moves": [
+        {"uci": "e5d4", "dtz": -12}, {"uci": "e5f4", "dtz": -30}, {"uci": "e5e6", "dtz": -12},
+    ]}
+    assert seed.tablebase_best(small, fake_tb(payload)) == ["e5f4"]
+
+
+def test_tablebase_is_not_called_above_seven_pieces():
+    fetch = fake_tb({"category": "draw", "moves": []})
+    assert seed.tablebase_best(chess.Board(), fetch) is None
+    assert fetch.calls == []
+
+
+def test_tablebase_url_encodes_the_full_fen():
+    small = chess.Board("8/8/8/4k3/8/8/4K3/6Q1 w - - 0 1")
+    fetch = fake_tb({"category": "draw", "moves": []})
+    seed.tablebase_best(small, fetch)
+    assert "fen=8%2F8%2F8%2F4k3%2F8%2F8%2F4K3%2F6Q1+w+-+-+0+1" in fetch.calls[0]
+
+
+def test_candidates_use_tablebase_only_in_endgames():
+    small = chess.Board("8/8/8/4k3/8/8/4K3/6Q1 w - - 0 1")
+    payload = {"category": "draw", "moves": [{"uci": "g1a7", "category": "draw"}]}
+    a = args(tablebase=True, fetch=fake_tb(payload))
+    assert seed.candidates_for(small, 30, {}, None, a) == [("g1a7", "tablebase")]
+    full = seed.candidates_for(chess.Board(), 0, seed.theory_by_key(), None, a)
+    assert all(src == "theory" for _, src in full)
+
+
+def test_masters_cache_is_picked_up_automatically(tmp_path, monkeypatch):
+    cache = tmp_path / "masters_cache.jsonl"
+    cache.write_text(json.dumps({"fen": seed.fen4(chess.Board()), "moves": [
+        {"uci": "a2a3", "white": 900, "draws": 0, "black": 0}]}) + "\n")
+    monkeypatch.setattr(seed, "DEFAULT_MASTERS", str(cache))
+    rows = seed.build_tree(args(max_ply=1, theory=seed.DEFAULT_THEORY))
+    root = rows[0]["candidates"]
+    assert any(c["uci"] == "a2a3" and c["source"] == "freq" for c in root)
+
+
+def test_no_masters_flag_ignores_the_cache(tmp_path, monkeypatch):
+    cache = tmp_path / "masters_cache.jsonl"
+    cache.write_text(json.dumps({"fen": seed.fen4(chess.Board()), "moves": [
+        {"uci": "a2a3", "white": 900, "draws": 0, "black": 0}]}) + "\n")
+    monkeypatch.setattr(seed, "DEFAULT_MASTERS", str(cache))
+    rows = seed.build_tree(args(max_ply=1, theory=seed.DEFAULT_THEORY, no_masters=True))
+    assert all(c["uci"] != "a2a3" for c in rows[0]["candidates"])
+
+
+def test_theory_loads_from_json_and_rejects_other_schemas(tmp_path):
+    good = seed.load_theory(seed.DEFAULT_THEORY)
+    assert good == seed.THEORY_SEEDS and "" in good
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"schema": "other", "seeds": {}}))
+    with pytest.raises(ValueError):
+        seed.load_theory(str(bad))
+
+
+def test_board_fen_appends_zero_clocks():
+    assert seed.board_fen(chess.Board()) == \
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
