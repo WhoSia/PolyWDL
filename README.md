@@ -493,6 +493,19 @@ polywdl merge-evals -o master.jsonl master.jsonl incoming.jsonl
 `merge-evals` keeps the deepest record per position; `build-book` keeps the first
 record per key, so merge first. Contributors: see `docs/JOIN_THE_WAVE.md`.
 
+## Upstream audit: Lucas Chess R6 `GMopenings.bin`
+
+An audit of the book shipped with [Lucas Chess R6](https://github.com/lukasmonk/lucaschessR6)
+(`Resources/Openings/GMopenings.bin`: 12,830,384 B, 801,899 entries, 754,337
+Zobrist keys) found 477,322 unreachable keys (63.28 %) and per-position weight
+sums above the `uint16` maximum (`71,431` at the starting position, `70,438`
+after `1. e4`). Reported in
+[lukasmonk/lucaschessR6#111](https://github.com/lukasmonk/lucaschessR6/issues/111);
+the maintainer replied "Thanks for the idea. I have remake the file."
+(2027-01-02) and the issue stays open until the remade file lands on `main`.
+PolyWDL books hold the invariants that audit checks: 0 unreachable keys and a
+weight sum of 65,000 (≤ 65,535) at every position.
+
 ## License and data
 
 Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
