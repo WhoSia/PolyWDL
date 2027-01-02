@@ -458,6 +458,7 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
     let mut pruned = prune_bfs_rule(&nodes, &cfg.ply_rule());
     if let Some(forced) = &cfg.tb7_override {
         pruned.entries = crate::tb7_override::apply_tb7_override(&pruned.entries, forced);
+        pruned.report.entries = pruned.entries.len();
     }
     validate_entries(&pruned.entries).map_err(|e| e.to_string())?;
     let mut bytes: Vec<u8> = Vec::with_capacity(pruned.entries.len() * ENTRY_SIZE);
@@ -469,7 +470,9 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
     writer.flush().map_err(|e| format!("flush error: {e}"))?;
     let mut keys: Vec<u64> = pruned.entries.iter().map(|e| e.key).collect();
     keys.dedup();
-    let search_honesty = SearchHonesty::summarize(keys.iter().map(|k| nodes[k].search));
+    // Tablebase-only keys (from --tb7-override) have no search node; they add no search effort.
+    let search_honesty =
+        SearchHonesty::summarize(keys.iter().filter_map(|k| nodes.get(k)).map(|n| n.search));
     let truncation = summarize_truncation(&nodes, &keys);
     let stats = book_stats(&pruned.entries, Some(cfg.max_ply));
     Ok(BuildReport {
@@ -670,6 +673,29 @@ mod tests {
         let entries = crate::book::read_book_bytes(&out).unwrap();
         assert_eq!(out.len(), report.bytes);
         (entries, report)
+    }
+
+    #[test]
+    fn tb7_only_override_key_does_not_panic_the_build() {
+        // A tablebase key absent from the input has no search node; the build must still succeed.
+        let fen = "8/8/8/8/8/8/8/K6k w - -";
+        let key =
+            crate::movegen::Position::from_fen(&crate::fen::Fen::parse(fen).unwrap()).zobrist();
+        let forced = crate::polyglot::Entry {
+            key,
+            mv: 1,
+            weight: 65000,
+            learn: 0,
+        };
+        let cfg = BuildConfig {
+            tb7_override: Some(vec![forced]),
+            ..BuildConfig::default()
+        };
+        let (entries, report) = build_fixture(&cfg);
+        let hit: Vec<_> = entries.iter().filter(|e| e.key == key).collect();
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].weight, 65000);
+        assert_eq!(report.pass2.entries, entries.len());
     }
 
     fn key_after(moves: &str) -> u64 {
