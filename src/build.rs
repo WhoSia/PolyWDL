@@ -147,9 +147,7 @@ impl BuildConfig {
 
     pub fn validate(&self) -> Result<(), String> {
         self.weight.validate()?;
-        if self.multipv == 0 {
-            return Err("multipv must be >= 1".to_string());
-        }
+        // `multipv == 0` keeps every PV line of the record (no truncation).
         if self.min_depth < 0 {
             return Err(format!("min_depth must be >= 0 (got {})", self.min_depth));
         }
@@ -213,6 +211,15 @@ pub struct BuildReport {
     /// Diagnostics of the emitted book (branching, entropy, depth).
     pub stats: BookStats,
     pub wall_time_ms: u64,
+}
+
+/// Most PV lines read per record: `multipv == 0` means every line the record has.
+pub fn pv_limit(multipv: usize) -> usize {
+    if multipv == 0 {
+        usize::MAX
+    } else {
+        multipv
+    }
 }
 
 /// Pass 1: stream JSONL lines, hash the raw input, and accumulate weighted
@@ -296,7 +303,7 @@ fn ingest_line(
     let position = Position::from_fen(&fen);
     let white_to_move = fen.turn == Color::White;
     let mut candidates: Vec<Candidate> = Vec::new();
-    for pv in block.pvs.iter().take(cfg.multipv) {
+    for pv in block.pvs.iter().take(pv_limit(cfg.multipv)) {
         let Some(first) = pv.line.split_whitespace().next() else {
             continue;
         };
@@ -320,8 +327,8 @@ fn ingest_line(
     let search = SearchInfo {
         depth: block.depth,
         pv_lines: candidates.len(),
-        short_of_lines: candidates.len() < cfg.multipv
-            && candidates.len() < position.legal_moves().len(),
+        short_of_lines: candidates.len() < position.legal_moves().len()
+            && (cfg.multipv == 0 || candidates.len() < cfg.multipv),
     };
     let outcome = assign_weights(material, &candidates, &cfg.weight);
     if outcome.moves.is_empty() {
@@ -958,5 +965,24 @@ mod tests {
         assert!(json.contains("\"profile\": \"balanced\""), "{json}");
         assert!(json.contains("\"positions_with_cutoff\": 3"), "{json}");
         assert!(json.contains("\"delta_cp_only\": 0"), "{json}");
+    }
+
+    #[test]
+    fn multipv_truncates_pv_lines_and_zero_keeps_every_one() {
+        let line = r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","evals":[{"pvs":[{"line":"e2e4","cp":30},{"line":"d2d4","cp":28},{"line":"g1f3","cp":20},{"line":"c2c4","cp":18},{"line":"g2g3","cp":10},{"line":"b2b3","cp":8},{"line":"b1c3","cp":6}],"knodes":100,"depth":14}]}"#;
+        let build = |multipv: usize, top_k: Option<usize>| {
+            let mut cfg = BuildConfig {
+                multipv,
+                ..BuildConfig::default()
+            };
+            cfg.weight.top_k = top_k;
+            let mut out = Vec::new();
+            build_book_from_jsonl(line.as_bytes(), &mut out, &cfg).unwrap();
+            crate::book::read_book_bytes(&out).unwrap().len()
+        };
+        assert_eq!(build(5, None), 5);
+        assert_eq!(build(0, None), 7);
+        assert_eq!(build(0, Some(2)), 2);
+        assert_eq!(pv_limit(0), usize::MAX);
     }
 }
