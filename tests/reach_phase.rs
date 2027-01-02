@@ -524,3 +524,94 @@ fn tunnel_descends_capture_first_to_the_endgame() {
     assert_eq!(t.path.len(), 13, "plies 25..37 inclusive");
 }
 
+#[test]
+fn tunnel_prefers_a_capture_over_a_higher_weighted_quiet_move() {
+    let rows = line_rows();
+    // Ply 36 (white, 13 pieces): the capture f2e3 drops to 12 pieces but a
+    // quiet move is the better-scored PV1. The tunnel still takes the capture.
+    let r = &rows[36];
+    let white = r.white;
+    let text = eval_record(
+        &r.fen,
+        white,
+        &[(r.alt.as_str(), 30), (r.mv.as_str(), 0)],
+        14,
+    );
+    let map = load(text.as_bytes(), 5).unwrap();
+    let cfg = TunnelConfig {
+        endgame_pieces: 12,
+        beam: 1,
+        max_steps: 8,
+        min_depth: 0,
+    };
+    let t = tunnel_from(
+        &map,
+        &WeightConfig::default(),
+        key_of(&r.fen),
+        &r.fen,
+        r.ply,
+        0.0,
+        &cfg,
+    );
+    assert!(t.reached);
+    assert_eq!(t.path.len(), 2);
+    let step = t.path.last().unwrap();
+    assert!(step.capture);
+    assert_eq!(step.pieces, 12);
+    assert_eq!(move_to_uci(step.mv.unwrap()), r.mv);
+}
+
+#[test]
+fn tunnel_tasks_are_the_deepest_blocked_positions_and_respect_the_beam() {
+    let rows = line_rows();
+    // Records stop at ply 35: the descent from ply 25 blocks at ply 36.
+    let map = chain_map_range(&rows, 25, 35, false, 14);
+    let anchor = &rows[25];
+    let anchor_key = key_of(&anchor.fen);
+    let narrow = TunnelConfig {
+        endgame_pieces: 12,
+        beam: 1,
+        max_steps: 64,
+        min_depth: 0,
+    };
+    let t = tunnel_from(
+        &map,
+        &WeightConfig::default(),
+        anchor_key,
+        &anchor.fen,
+        anchor.ply,
+        0.0,
+        &narrow,
+    );
+    assert!(!t.reached);
+    assert_eq!(t.tasks.len(), 1);
+    assert_eq!(t.tasks[0].ply, 36);
+    assert_eq!(t.tasks[0].pieces, 13);
+    assert_eq!(t.tasks[0].reason, TaskReason::Missing);
+    assert_eq!(t.path.last().unwrap().key, t.tasks[0].key);
+    assert_eq!(t.path.len(), 12, "plies 25..36");
+
+    // Two kept moves per node and beam 2: the quiet alternative of ply 35
+    // is the second task; both are the children of the deepest position.
+    let wide_map = chain_map_range(&rows, 25, 35, true, 14);
+    let wide = TunnelConfig { beam: 2, ..narrow };
+    let t2 = tunnel_from(
+        &wide_map,
+        &WeightConfig::default(),
+        anchor_key,
+        &anchor.fen,
+        anchor.ply,
+        0.0,
+        &wide,
+    );
+    assert!(!t2.reached);
+    assert_eq!(t2.tasks.len(), 2);
+    assert!(t2
+        .tasks
+        .iter()
+        .all(|x| x.ply == 36 && x.reason == TaskReason::Missing));
+    assert_eq!(t2.path.len(), 12);
+    assert_eq!(t2.tasks[0].key, t2.path.last().unwrap().key);
+    assert_ne!(t2.tasks[0].key, t2.tasks[1].key);
+}
+
