@@ -9,7 +9,6 @@ engine; Stockfish is not executed) and needs a built binary:
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +23,14 @@ import auto_frontier as af  # noqa: E402
 
 LINE_TSV = os.path.join(REPO, "fixtures", "capture_line.tsv")
 MOCK = os.path.join(HERE, "mock_uci_engine.py")
+
+
+def local_tmpdir(prefix):
+    """Isolated temp dir under target/ (repo-local, ignored) when the build exists."""
+    base = os.path.join(REPO, "target")
+    if os.path.isdir(base):
+        return tempfile.TemporaryDirectory(prefix=prefix, dir=base)
+    return tempfile.TemporaryDirectory(prefix=prefix)
 
 
 def find_binary():
@@ -331,7 +338,8 @@ class ReachPhaseEndToEndTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.mkdtemp(prefix="q495_reach_e2e_")
+        cls._tmpdir = local_tmpdir("polywdl_reach_e2e_")
+        cls.tmp = cls._tmpdir.name
         cls.master = os.path.join(cls.tmp, "master.jsonl")
         write_seed(cls.master)
         cls.seed_lines = af.count_lines(cls.master)
@@ -348,7 +356,7 @@ class ReachPhaseEndToEndTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
+        cls._tmpdir.cleanup()
 
     def test_three_cycles_ran_and_every_lane_was_filled_each_cycle(self):
         self.assertEqual(self.proc.returncode, 0, self.proc.stderr[-2000:])
@@ -444,7 +452,7 @@ class ReachPhaseEndToEndTest(unittest.TestCase):
 @unittest.skipUnless(find_binary(), "polywdl binary not built (cargo build --release or POLYWDL_BIN)")
 class ResumeAndLegacySmokeTest(unittest.TestCase):
     def test_reach_phase_resumes_from_state_and_runs_one_more_cycle(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with local_tmpdir("polywdl_reach_resume_") as tmp:
             master = os.path.join(tmp, "master.jsonl")
             write_seed(master)
             freq = os.path.join(tmp, "gm.freq.jsonl")
@@ -468,7 +476,7 @@ class ResumeAndLegacySmokeTest(unittest.TestCase):
             self.assertNotEqual(state["limit"], limit_before)
 
     def test_legacy_policy_still_builds_every_cycle(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with local_tmpdir("polywdl_reach_legacy_") as tmp:
             master = os.path.join(tmp, "master.jsonl")
             write_seed(master)
             freq = os.path.join(tmp, "gm.freq.jsonl")
