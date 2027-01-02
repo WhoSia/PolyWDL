@@ -239,3 +239,73 @@ def receipt(root, path, ctx, seed, picked, counts, wrong):
             "spot_check": spot, "strict_engine": True,
             "verified_at": grid.now().isoformat(timespec="seconds")}
     return write_new(os.path.join(root, "grid", "verified", meta["shard_id"] + ".json"), data)
+
+
+def check(args, root, sid, who, stem):
+    ctx = static(root, args.submission, sid, who)
+    engine_checks(ctx)
+    params = ctx["manifest"]["params"]
+    ctx["found"] = records(ctx["raw"], ctx["rows"], params)
+    if not args.recheck:
+        print(f"static checks pass: {stem}")
+        return 0
+    seed = args.seed or secrets.token_hex(32)
+    picked, counts = draw(seed, sid, ctx["commit"]["commitment"], ctx["rows"])
+    wrong = recheck(args.engine, ctx["meta"], picked, ctx["found"], params)
+    write_new(os.path.join(root, "grid", "spot_checks", stem + ".json"),
+              {"shard_id": sid, "contributor": who, "seed": seed, "drawn": [r["key"] for r in picked],
+               "strata": counts, "engine_sha256": ctx["meta"]["engine"]["sha256"]})
+    if wrong:
+        raise Reject(f"{len(wrong)} of {len(picked)} spot-checked positions differ", keys=wrong)
+    print(f"spot-check passes: {len(picked)} positions")
+    if args.receipt:
+        wrote = receipt(root, args.submission, ctx, seed, picked, counts, wrong)
+        print("receipt written" if wrote else "shard already has a receipt; none written")
+    return 0
+
+
+def run(args):
+    sid, who = parts(args.submission)
+    stem, root = f"{sid}.{who}", args.root
+    if os.path.exists(os.path.join(root, "grid", "failed", stem + ".json")):
+        print(f"{stem} is refused: a failed record exists", file=sys.stderr)
+        return 1
+    try:
+        return check(args, root, sid, who, stem)
+    except (Reject, KeyError, TypeError, ValueError, OSError) as err:
+        reject = isinstance(err, Reject)
+        reason = str(err) if reject else f"malformed: {err!r}"
+        sha = grid.sha256_file(args.submission) if os.path.isfile(args.submission) else None
+        ban(root, sid, who, reason, sha, err.keys if reject else [], args.quarantine_contributor)
+        print(f"rejected {stem}: {reason}", file=sys.stderr)
+        return 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("submission")
+    ap.add_argument("--root", default="at_home")
+    ap.add_argument("--recheck", action="store_true")
+    ap.add_argument("--engine")
+    ap.add_argument("--seed")
+    ap.add_argument("--receipt", action="store_true")
+    ap.add_argument("--quarantine-contributor", action="store_true")
+    args = ap.parse_args(argv)
+    if args.recheck and not args.engine:
+        ap.error("--recheck needs --engine")
+    if args.receipt and not args.recheck:
+        ap.error("--receipt needs --recheck")
+    if args.seed and not SEED.fullmatch(args.seed):
+        ap.error("--seed is 64 lowercase hex digits")
+    try:
+        return run(args)
+    except Reject as err:
+        print(f"rejected: {err}", file=sys.stderr)
+        return 1
+    except Inconclusive as err:
+        print(f"inconclusive: {err}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
