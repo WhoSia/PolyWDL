@@ -6,3 +6,4 @@ __pycache__/
 *.pyc
 grid/work/
 data/lichess_cloud_cache.jsonl
+data/tb7_cache.json
