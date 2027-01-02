@@ -526,6 +526,58 @@ def run_reach_cycle(args, cfg, state, cycle, wdir, log):
     return record_cycle(state, entry)
 
 
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--master", required=True, help="evaluation master JSONL (updated in place)")
+    ap.add_argument("--freq", required=True, help="gm.freq.jsonl from make_freq_table.py")
+    ap.add_argument("--work", required=True, help="scratch directory for this loop")
+    ap.add_argument("--book", required=True, help="Polyglot .bin to rebuild")
+    ap.add_argument("--bin", default=os.path.join(ROOT, "target", "release", "polywdl"))
+    ap.add_argument("--stockfish", nargs="+", default=["stockfish"])
+    ap.add_argument("--policy", choices=("legacy", "reach-phase"), default="legacy",
+                    help="legacy = v0.9.8 loop; reach-phase = v1.0 three-lane loop")
+    ap.add_argument("--stop-file", default=None, help="touch this file to stop after the current cycle")
+    ap.add_argument("--max-ply", type=int, default=50)
+    ap.add_argument("--endgame-pieces", type=int, default=12)
+    ap.add_argument("--endgame-max-ply", type=int, default=120)
+    ap.add_argument("--endgame-boost", type=float, default=2.0)
+    ap.add_argument("--multipv", type=int, default=5, help="legacy MultiPV (and build-book MultiPV)")
+    ap.add_argument("--max-tasks", type=int, default=3000, help="legacy plan-doe task cap")
+    ap.add_argument("--limit", type=int, default=40, help="starting evaluations per cycle")
+    ap.add_argument("--limit-min", type=int, default=20)
+    ap.add_argument("--limit-max", type=int, default=400)
+    ap.add_argument("--depth", type=int, default=14, help="legacy evaluation depth")
+    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--hash", type=int, default=64)
+    ap.add_argument("--max-cycles", type=int, default=0, help="0 = no cycle cap")
+    ap.add_argument("--max-total-evals", type=int, default=0, help="0 = no evaluation cap")
+    # reach-phase options (ignored by the legacy policy)
+    ap.add_argument("--screen-depth", type=int, default=10,
+                    help="reach-phase: middlegame screen depth (0 = single depth mode)")
+    ap.add_argument("--deep-depth", type=int, default=16,
+                    help="reach-phase: deep depth (opening, tunnel, promoted middlegame)")
+    ap.add_argument("--promote-ratio", type=float, default=0.2,
+                    help="reach-phase: top share of screened middlegame tasks promoted to deep")
+    ap.add_argument("--gap-scale", type=float, default=1.0,
+                    help="reach-phase: gap scale (u points) of sharpness = 1/(1+gap/scale)")
+    ap.add_argument("--tunnel-anchors", type=int, default=8)
+    ap.add_argument("--tunnel-beam", type=int, default=2)
+    ap.add_argument("--tunnel-min-depth", type=int, default=0,
+                    help="reach-phase: tunnel records shallower than this are re-evaluation tasks (0 = off)")
+    ap.add_argument("--plan-max-tasks", type=int, default=500,
+                    help="reach-phase: most tasks kept per lane by plan-lanes")
+    ap.add_argument("--build-every-new", type=int, default=None,
+                    help="rebuild when this many new positions arrived (reach-phase default 200)")
+    ap.add_argument("--build-every-cycles", type=int, default=None,
+                    help="rebuild after this many cycles (reach-phase default 5)")
+    return ap.parse_args(argv)
+
+
+def ap_error(message):
+    print(f"auto_frontier: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
 
 
 def main(argv=None):
