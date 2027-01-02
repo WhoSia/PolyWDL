@@ -441,3 +441,55 @@ class ReachPhaseEndToEndTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.work, "cycle0001", "lanes.json")))
 
 
+@unittest.skipUnless(find_binary(), "polywdl binary not built (cargo build --release or POLYWDL_BIN)")
+class ResumeAndLegacySmokeTest(unittest.TestCase):
+    def test_reach_phase_resumes_from_state_and_runs_one_more_cycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.jsonl")
+            write_seed(master)
+            freq = os.path.join(tmp, "gm.freq.jsonl")
+            open(freq, "w").close()
+            work = os.path.join(tmp, "work")
+            book = os.path.join(tmp, "book.bin")
+            first = run_loop(find_binary(), master, freq, work, book,
+                             ["--limit", "10", "--max-cycles", "1", "--tunnel-anchors", "2"])
+            self.assertEqual(first.returncode, 0, first.stderr[-2000:])
+            state = json.load(open(os.path.join(work, "state.json")))
+            self.assertEqual(state["cycles"], 1)
+            limit_before = state["limit"]
+            second = run_loop(find_binary(), master, freq, work, book,
+                              ["--limit", "10", "--max-cycles", "2", "--tunnel-anchors", "2"])
+            self.assertEqual(second.returncode, 0, second.stderr[-2000:])
+            state = json.load(open(os.path.join(work, "state.json")))
+            self.assertEqual(state["cycles"], 2)
+            self.assertEqual(len(state["cycle_history"]), 2)
+            self.assertEqual(state["cycle_history"][0]["cycle"], 1)
+            self.assertEqual(state["cycle_history"][1]["cycle"], 2)
+            self.assertNotEqual(state["limit"], limit_before)
+
+    def test_legacy_policy_still_builds_every_cycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            master = os.path.join(tmp, "master.jsonl")
+            write_seed(master)
+            freq = os.path.join(tmp, "gm.freq.jsonl")
+            open(freq, "w").close()
+            work = os.path.join(tmp, "work")
+            book = os.path.join(tmp, "book.bin")
+            argv = [sys.executable, os.path.join(HERE, "auto_frontier.py"),
+                    "--master", master, "--freq", freq, "--work", work, "--book", book,
+                    "--bin", find_binary(), "--stockfish", sys.executable, MOCK, "ok",
+                    "--threads", "1", "--hash", "16", "--limit", "6", "--max-cycles", "1"]
+            proc = subprocess.run(argv, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+            self.assertTrue(os.path.exists(book))
+            self.assertGreater(os.path.getsize(book), 0)
+            self.assertFalse(os.path.exists(os.path.join(work, "cycle0001", "lanes.json")))
+            state = json.load(open(os.path.join(work, "state.json")))
+            self.assertEqual(state["cycles"], 1)
+            self.assertGreater(state["total_evals"], 0)
+            self.assertTrue(os.path.exists(master + ".bak"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
