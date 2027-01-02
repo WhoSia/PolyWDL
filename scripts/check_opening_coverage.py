@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Check a Polyglot .bin against the classic openings checklist.
 
+Role: the per-move classic openings checklist report (expected moves and
+transposition pairs, exit 1 with --strict); the full-line gate over
+`fixtures/classical_lines.tsv` is `check_classical_coverage.py`.
+
 For every check, the side to move after `prefix` must have each `expect` move in
 the book. The report gives present/missing and the move's weight share among
 the entries of that position. Each transposition pair must reach the same
