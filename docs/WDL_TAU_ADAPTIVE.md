@@ -9,8 +9,10 @@ Status: the `adaptive` build profile uses tau 5.0 (`src/profile.rs`,
 
 - Utility change for Δcp = 25 at material 78: Δu = 2.063.
   At tau 1 that is a weight ratio of e^2.063 ≈ 7.9. The request's "~27×" for
-  Δcp = 25 is not reproduced by this formula. The 27× may come from a different
-  material count, a different cp pair, or the measured book; this needs checking.
+  Δcp = 25 is not reproduced by this formula. The 27× is the -20 cp vs -45 cp
+  pair (Δu = 3.31); the 0 cp vs -25 cp pair gives Δu = 2.06, the 7.9× above.
+  Derivation, Elo reading and per-engine scale:
+  [WDL_TEMPERATURE_DERIVATION.md](WDL_TEMPERATURE_DERIVATION.md).
 - The request's Nc6 91.6 % vs Nf6 7.3 % implies Δu = ln(91.6/7.3) = 2.530.
   Applying tau to that pair gives the table below. At tau 1 it returns 7.38 %,
   matching the 7.3 % in the request, so the implied Δu is consistent.
