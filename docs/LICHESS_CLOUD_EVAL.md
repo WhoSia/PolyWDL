@@ -29,4 +29,5 @@ Two ways to get Lichess evaluations. Both write the eval-record schema
   each at least 25 % of games) gets depth 18 (two moves) or 22 (three or more).
 - A forced position (one legal move, or the best move 150 cp or more ahead)
   gets the base depth. With `--lower-forced` it gets base minus 4.
-- This is a standalone policy. This base has no `plan-adaptive` command, so nothing calls it yet.
+- Reference policy only. Scheduling uses the Rust `plan-adaptive` command
+  (adaptive-v1, VOI depth ladder in `profiles/adaptive_profiles.json`). Nothing calls this file.
