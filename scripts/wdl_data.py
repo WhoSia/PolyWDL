@@ -1,12 +1,10 @@
-"""Load eval records and Masters frequencies; per-candidate side-to-move scores."""
+"""Material, side-to-move scores, Masters frequencies and pooled sigma_u."""
 
 import json
 import math
 from collections import defaultdict
 
 import chess
-
-from uci_records import board_from_fen
 
 
 def material_of(board):
@@ -18,18 +16,6 @@ def material_of(board):
 def stm_cp(cp_white, board):
     """Side-to-move centipawns from a White-POV value (eval.rs convention)."""
     return cp_white if board.turn == chess.WHITE else -cp_white
-
-
-def load_evals(path):
-    """Yield (fen4, board, block) per JSONL line: the first eval block of each row."""
-    with open(path) as f:
-        for line in f:
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            board = board_from_fen(row["fen"])
-            for block in row.get("evals", []):
-                yield " ".join(row["fen"].split()[:4]), board, block
 
 
 def candidates(block, board):
@@ -49,8 +35,10 @@ def candidates(block, board):
 def load_masters(path):
     """fen4 -> {uci: games} from a masters_cache.jsonl (first line per key wins)."""
     table = {}
-    with open(path) as f:
+    with open(path, encoding="utf-8-sig") as f:
         for line in f:
+            if not line.strip():
+                continue
             row = json.loads(line)
             fen4 = " ".join(row["fen"].split()[:4])
             if fen4 in table:
