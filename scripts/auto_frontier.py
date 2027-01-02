@@ -350,6 +350,67 @@ def run(argv, log, out_path=None):
         log(f"  -> {out_path}: {tail[:200]}")
 
 
+def build_book(args, cfg, log, logdir=None):
+    """Rebuild the .bin from the master atomically; return the master line count."""
+    tmp = args.book + ".tmp"
+    out = os.path.join(logdir, "build.log") if logdir else None
+    run(build_argv(args.bin, args.master, tmp, cfg), log, out)
+    os.replace(tmp, args.book)
+    return count_lines(args.master)
+
+
+def write_jsonl(path, rows):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        for row in rows:
+            f.write(json.dumps(row, separators=(",", ":")) + "\n")
+
+
+def make_todo(tasks, multipv, min_depth):
+    """Lane tasks -> run_stockfish_todo rows (the frontier_todo.py schema)."""
+    return [
+        {"key": t["key"], "fen": t["fen"], "ply": t["ply"], "multipv": multipv,
+         "min_depth": min_depth, "r_dag": t.get("r"), "priority": t.get("priority")}
+        for t in tasks
+    ]
+
+
+def eval_wave(todo_path, wave_path, stockfish, depth, threads, hash_mb, log):
+    """Evaluate one todo into `wave_path`; return the number of rows written."""
+    run([sys.executable, os.path.join(HERE, "run_stockfish_todo.py"), todo_path,
+         "-o", wave_path, "--engine", *stockfish, "--depth", str(depth),
+         "--threads", str(threads), "--hash", str(hash_mb), "--limit", "0"], log)
+    return count_lines(wave_path)
+
+
+def update_state_from_plan(state, summary, alloc):
+    """Store the plan statistics and the lane allocation of this cycle."""
+    state["phase_counts"] = summary.get("phase_counts", {})
+    state["min_pieces"] = summary.get("min_pieces")
+    state["max_ply_seen"] = summary.get("max_ply_seen")
+    state["lane_allocs"] = dict(alloc)
+    state["lane_counts"] = summary.get("lane_counts", {})
+    state["tunnels"] = summary.get("tunnels", {})
+    return state
+
+
+def mark_built(state, lines):
+    state["last_build_evals"] = lines
+    state["evals_since_build"] = 0
+    state["cycles_since_build"] = 0
+    return state
+
+
+def final_build(args, cfg, state, log, reason):
+    """Guarantee the final .bin matches the master before the loop exits."""
+    if state.get("evals_since_build", 0) <= 0 and os.path.exists(args.book):
+        log(f"final build: {args.book} is up to date ({reason})")
+        return False
+    lines = build_book(args, cfg, log, logdir=args.work)
+    mark_built(state, lines)
+    log(f"final build: {args.book} from {lines} master positions ({reason})")
+    return True
+
+
 
 
 def main(argv=None):
