@@ -25,6 +25,8 @@ from collections import deque
 import chess
 import chess.polyglot
 
+from uci_records import board_from_fen
+
 DEFAULT_THEORY = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "profiles", "theory_seeds.json")
@@ -84,7 +86,7 @@ def load_freq(path):
             if "key" in row:
                 key = int(row["key"], 16)
             else:
-                key = chess.polyglot.zobrist_hash(chess.Board(row["fen"] + " 0 1"))
+                key = chess.polyglot.zobrist_hash(board_from_fen(row["fen"]))
             games = {}
             for m in row.get("moves", []):
                 total = m.get("white", 0) + m.get("draws", 0) + m.get("black", 0)
