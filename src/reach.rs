@@ -555,3 +555,84 @@ pub struct LanePlan {
     pub tunnels_reached: usize,
 }
 
+/// Count every DAG node by phase and take the material / ply bounds.
+fn phase_statistics(dag: &ReachDag, endgame_pieces: u32) -> (PhaseCounts, u32, u32) {
+    let mut counts = PhaseCounts::default();
+    let mut min_pieces = u32::MAX;
+    let mut max_ply_seen = 0u32;
+    for node in dag.nodes.values() {
+        max_ply_seen = max_ply_seen.max(node.ply);
+        let phase = if node.pieces > 0 {
+            min_pieces = min_pieces.min(node.pieces);
+            Phase::classify(node.ply, node.pieces, endgame_pieces)
+        } else {
+            Phase::classify(node.ply, u32::MAX, endgame_pieces)
+        };
+        counts.add(phase);
+    }
+    if min_pieces == u32::MAX {
+        min_pieces = 0;
+    }
+    (counts, min_pieces, max_ply_seen)
+}
+
+/// The frontier tasks in the opening lane, the middlegame lane and the
+/// endgame frontier list (tunnel tasks are added by [`tunnels_from_anchors`]).
+fn frontier_lanes(
+    map: &EvalMap,
+    dag: &ReachDag,
+    report: &PlanReport,
+    log_r: &HashMap<u64, f64>,
+    weight: &WeightConfig,
+    lc: &LaneConfig,
+) -> (Vec<LaneTask>, Vec<LaneTask>, Vec<LaneTask>) {
+    // First parent of every child key (the expanded node that created the edge).
+    let mut parent: HashMap<u64, u64> = HashMap::new();
+    for node in dag.nodes.values() {
+        if node.status == NodeStatus::Expanded {
+            for e in &node.edges {
+                parent.entry(e.key).or_insert(node.key);
+            }
+        }
+    }
+    let (mut opening, mut middlegame, mut endgame) = (Vec::new(), Vec::new(), Vec::new());
+    for row in &report.tasks {
+        let pieces = piece_count(&row.fen);
+        let phase = Phase::classify(row.ply, pieces, lc.endgame_pieces);
+        let lr = log_r.get(&row.key).copied().unwrap_or(f64::NEG_INFINITY);
+        let gap = parent
+            .get(&row.key)
+            .and_then(|pk| map.get(*pk))
+            .and_then(|rec| wdl_gap_u(rec, weight));
+        let sharp = sharpness(gap, lc.gap_scale);
+        let task = LaneTask {
+            key: row.key,
+            fen: row.fen.clone(),
+            ply: row.ply,
+            pieces,
+            phase,
+            source: TaskSource::Frontier,
+            log_r: lr,
+            gap_u: gap,
+            sharpness: sharp,
+            score: log_score(lr, sharp),
+            priority: row.priority,
+            anchor_key: None,
+        };
+        match phase {
+            Phase::Opening => opening.push(task),
+            Phase::Middlegame => middlegame.push(task),
+            Phase::Endgame => endgame.push(task),
+        }
+    }
+    opening.sort_by(|a, b| b.priority.total_cmp(&a.priority).then(a.key.cmp(&b.key)));
+    middlegame.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then(b.priority.total_cmp(&a.priority))
+            .then(a.key.cmp(&b.key))
+    });
+    endgame.sort_by(|a, b| b.priority.total_cmp(&a.priority).then(a.key.cmp(&b.key)));
+    (opening, middlegame, endgame)
+}
+
