@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Fill data/masters_cache.jsonl from the Lichess Opening Explorer (resumable).
 
+Role: breadth-first expansion of the opening tree into the cache read by
+seed_opening_candidates.py; `lichess_fetch.py` fetches the same host for a
+given FEN list (`plan-adaptive --stats`). `GET .../masters` answered 200 OK
+without a key (2027-01-02, Q522).
+
 Breadth-first from the start position, through the root moves (default
 1.e4 1.d4 1.c4 1.Nf3 1.g3). Each position is queried once; its children are
 queued when their move has at least --min-games games and the ply is below
@@ -15,7 +20,7 @@ retried by the next run.
 
 Rate limits: --delay seconds before every request; HTTP 429 honours
 Retry-After, otherwise exponential backoff; 5xx and network errors back off
-too. The endpoint and the exact limits are not verified offline; see
+too. The exact limits are not verified offline; see
 docs/OPENING_CANDIDATE_CONTRACTS.md, section 3.
 
 Network access is behind `fetch(url) -> (status, body_bytes, headers)`, so
