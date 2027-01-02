@@ -176,6 +176,164 @@ impl StatsTable {
     }
 }
 
+/// One rung of the VOI depth ladder: `depth` applies while `voi >= min_voi`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DepthTier {
+    pub min_voi: f64,
+    pub depth: u32,
+}
+
+/// MultiPV and top-k pair of one width class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Branch {
+    pub multipv: usize,
+    pub top_k: usize,
+}
+
+/// One adaptive profile of `profiles/adaptive_profiles.json`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AdaptiveProfile {
+    pub name: String,
+    pub description: String,
+    /// Positions with `ply <= core_ply` are always planned as core width.
+    pub core_ply: u32,
+    pub reach_high: f64,
+    pub reach_low: f64,
+    /// A move is "practical" at this share of the games reaching the position.
+    pub min_share: f64,
+    /// At this many practical moves the position is core width.
+    pub wide_k: usize,
+    /// Hard floor of `top_k` inside the core opening (never a fixed top-2).
+    pub early_min_top_k: usize,
+    pub core: Branch,
+    pub main: Branch,
+    pub rare: Branch,
+    pub depth_tiers: Vec<DepthTier>,
+}
+
+/// The profile file embedded at build time, so code and JSON cannot drift.
+pub const PROFILES_JSON: &str = include_str!("../profiles/adaptive_profiles.json");
+
+fn branch(obj: &Object, name: &str) -> Result<Branch, String> {
+    let Some(Json::Obj(map)) = obj.get(name) else {
+        return Err(format!("missing '{name}' object"));
+    };
+    let multipv = json_fields::int(map, "multipv")? as usize;
+    let top_k = json_fields::int(map, "top_k")? as usize;
+    if top_k == 0 || top_k > multipv {
+        return Err(format!("{name}: need 1 <= top_k <= multipv"));
+    }
+    Ok(Branch { multipv, top_k })
+}
+
+fn parse_tiers(obj: &Object) -> Result<Vec<DepthTier>, String> {
+    let Some(Json::Arr(items)) = obj.get("depth_tiers") else {
+        return Err("missing 'depth_tiers' array".to_string());
+    };
+    let mut tiers = Vec::new();
+    for item in items {
+        let Json::Obj(map) = item else {
+            return Err("a depth tier must be an object".to_string());
+        };
+        tiers.push(DepthTier {
+            min_voi: json_fields::number(map, "min_voi")?,
+            depth: json_fields::int(map, "depth")? as u32,
+        });
+    }
+    if tiers.is_empty() || tiers.last().is_some_and(|t| t.min_voi > 0.0) {
+        return Err("depth_tiers must end with a min_voi 0.0 tier".to_string());
+    }
+    if tiers.windows(2).any(|w| w[0].min_voi <= w[1].min_voi) {
+        return Err("depth_tiers must be strictly descending by min_voi".to_string());
+    }
+    Ok(tiers)
+}
+
+impl AdaptiveProfile {
+    /// Parse profile `name` out of a `polywdl.adaptive.v1` document.
+    pub fn parse(text: &str, name: &str) -> Result<AdaptiveProfile, String> {
+        let mut doc = json_fields::object(text)?;
+        if let Some(Json::Str(schema)) = doc.get("schema") {
+            if schema != PROFILE_SCHEMA {
+                return Err(format!(
+                    "profile schema is '{schema}', expected {PROFILE_SCHEMA}"
+                ));
+            }
+        }
+        let Some(Json::Arr(items)) = doc.remove("profiles") else {
+            return Err("missing 'profiles' array".to_string());
+        };
+        let mut names = Vec::new();
+        for item in items {
+            let Json::Obj(map) = item else { continue };
+            let Ok(pname) = json_fields::text(&map, "name") else {
+                continue;
+            };
+            names.push(pname.to_string());
+            if pname != name {
+                continue;
+            }
+            return Self::from_object(&map);
+        }
+        Err(format!(
+            "unknown adaptive profile '{name}' (expected one of: {})",
+            names.join(", ")
+        ))
+    }
+
+    fn from_object(map: &Object) -> Result<AdaptiveProfile, String> {
+        let description = match map.get("description") {
+            Some(Json::Str(s)) => s.clone(),
+            _ => String::new(),
+        };
+        let profile = AdaptiveProfile {
+            name: json_fields::text(map, "name")?.to_string(),
+            description,
+            core_ply: json_fields::int(map, "core_ply")? as u32,
+            reach_high: json_fields::number(map, "reach_high")?,
+            reach_low: json_fields::number(map, "reach_low")?,
+            min_share: json_fields::number(map, "min_share")?,
+            wide_k: json_fields::int(map, "wide_k")? as usize,
+            early_min_top_k: json_fields::int(map, "early_min_top_k")? as usize,
+            core: branch(map, "core")?,
+            main: branch(map, "main")?,
+            rare: branch(map, "rare")?,
+            depth_tiers: parse_tiers(map)?,
+        };
+        profile.validate()?;
+        Ok(profile)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !(self.min_share > 0.0 && self.min_share < 1.0) {
+            return Err(format!(
+                "min_share must be in (0, 1) (got {})",
+                self.min_share
+            ));
+        }
+        if self.reach_low > self.reach_high {
+            return Err("reach_low must be <= reach_high".to_string());
+        }
+        if self.early_min_top_k == 0 || self.early_min_top_k > self.core.multipv {
+            return Err("early_min_top_k must be in 1..=core.multipv".to_string());
+        }
+        Ok(())
+    }
+
+    /// The built-in profile `name` of `profiles/adaptive_profiles.json`.
+    pub fn builtin(name: &str) -> Result<AdaptiveProfile, String> {
+        Self::parse(PROFILES_JSON, name)
+    }
+
+    /// Depth of the first ladder rung with `min_voi <= voi`.
+    pub fn depth_for(&self, voi: f64) -> u32 {
+        match self.depth_tiers.iter().find(|t| voi >= t.min_voi) {
+            Some(t) => t.depth,
+            None => self.depth_tiers[self.depth_tiers.len() - 1].depth,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +370,35 @@ mod tests {
         assert_eq!(t.get(1).unwrap().total, 4);
         assert_eq!(t.get(START_POSITION_KEY).unwrap().moves.len(), 2);
         assert_eq!(hash_fen_str(ROOT_FEN).unwrap(), START_POSITION_KEY);
+    }
+
+    #[test]
+    fn builtin_profile_parses_from_the_embedded_json() {
+        let p = AdaptiveProfile::builtin("adaptive-v1").unwrap();
+        assert_eq!(p.core_ply, 16);
+        assert_eq!((p.core.multipv, p.core.top_k), (8, 8));
+        assert_eq!((p.main.multipv, p.main.top_k), (5, 5));
+        assert_eq!((p.rare.multipv, p.rare.top_k), (2, 2));
+        assert_eq!(p.early_min_top_k, 4);
+        assert_eq!(p.depth_tiers.len(), 6);
+        assert_eq!(p.depth_for(0.544), 20);
+        assert_eq!(p.depth_for(0.0298), 16);
+        assert_eq!(p.depth_for(0.00196), 12);
+        assert_eq!(p.depth_for(0.0), 10);
+        let err = AdaptiveProfile::builtin("hyper").unwrap_err();
+        assert!(err.contains("unknown adaptive profile 'hyper'"));
+        assert!(err.contains("adaptive-v1"));
+    }
+
+    #[test]
+    fn a_malformed_profile_is_rejected() {
+        let bad = PROFILES_JSON.replace("\"min_voi\": 0.0", "\"min_voi\": 0.1");
+        assert!(AdaptiveProfile::parse(&bad, "adaptive-v1")
+            .unwrap_err()
+            .contains("min_voi 0.0"));
+        let bad = PROFILES_JSON.replace("\"top_k\": 2", "\"top_k\": 4");
+        assert!(AdaptiveProfile::parse(&bad, "adaptive-v1")
+            .unwrap_err()
+            .contains("top_k <= multipv"));
     }
 }
