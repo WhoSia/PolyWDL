@@ -636,3 +636,74 @@ fn frontier_lanes(
     (opening, middlegame, endgame)
 }
 
+/// Tunnel from the highest-reach evaluated middlegame anchors: the tunnels,
+/// their tasks as endgame-lane entries, how many anchors reached the endgame
+/// and how many anchors were tried.
+fn tunnels_from_anchors(
+    map: &EvalMap,
+    dag: &ReachDag,
+    log_r: &HashMap<u64, f64>,
+    weight: &WeightConfig,
+    lc: &LaneConfig,
+) -> (Vec<Tunnel>, Vec<LaneTask>, usize, usize) {
+    let mut anchors: Vec<(u64, u32, f64)> = dag
+        .nodes
+        .values()
+        .filter(|n| {
+            n.status == NodeStatus::Expanded
+                && n.pieces > 0
+                && Phase::classify(n.ply, n.pieces, lc.endgame_pieces) == Phase::Middlegame
+        })
+        .map(|n| {
+            (
+                n.key,
+                n.ply,
+                log_r.get(&n.key).copied().unwrap_or(f64::NEG_INFINITY),
+            )
+        })
+        .collect();
+    anchors.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+    anchors.truncate(lc.tunnel_anchors);
+    let tcfg = TunnelConfig {
+        endgame_pieces: lc.endgame_pieces,
+        beam: lc.tunnel_beam.max(1),
+        max_steps: lc.tunnel_max_steps,
+        min_depth: lc.tunnel_min_depth,
+    };
+    let (mut tunnels, mut tasks, mut reached) = (Vec::new(), Vec::new(), 0usize);
+    for &(key, ply, anchor_lr) in &anchors {
+        let Some(fen) = dag.fen(key) else { continue };
+        let tunnel = tunnel_from(map, weight, key, fen, ply, anchor_lr, &tcfg);
+        for t in &tunnel.tasks {
+            tasks.push(LaneTask {
+                key: t.key,
+                fen: t.fen.clone(),
+                ply: t.ply,
+                pieces: t.pieces,
+                phase: Phase::classify(t.ply, t.pieces, lc.endgame_pieces),
+                source: match t.reason {
+                    TaskReason::Missing => TaskSource::Tunnel,
+                    TaskReason::Shallow => TaskSource::Shallow,
+                },
+                log_r: t.log_r,
+                gap_u: None,
+                sharpness: 0.0,
+                score: t.log_r,
+                priority: 0.0,
+                anchor_key: Some(key),
+            });
+        }
+        if tunnel.reached {
+            reached += 1;
+        }
+        tunnels.push(tunnel);
+        if lc.tunnel_max_tasks > 0 && tasks.len() >= lc.tunnel_max_tasks {
+            break;
+        }
+    }
+    if lc.tunnel_max_tasks > 0 {
+        tasks.truncate(lc.tunnel_max_tasks);
+    }
+    (tunnels, tasks, reached, anchors.len())
+}
+
