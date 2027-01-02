@@ -256,27 +256,24 @@ the reference to minimise divergence against (section 6).
     `calibrate_wdl_tau.py` currently calls the slope fallback instead
     (`--sigma-cp`, default 10 cp, [estimate]).
 
-### Open: calibration for the next pass
+### Open: the real-data calibration pass
 
-1. **Material-adaptive tau.** Compare `tau(m) = k * sigma_u(model, m)` with a
-   fixed Elo reading `T = 16 tau`. A 25 cp gap is `du` = 2.06 at mat 78 but
-   0.73 at mat 17 (SF19): a fixed tau in `u` is 7.9 : 1 in the opening and
-   2.07 : 1 in the endgame for the same centipawns. Measure the noise per
-   material, then compare both rules by KL against Masters on held-out
-   positions.
-2. **(tau, beta, eps) calibration.** `beta` is implemented but uncalibrated.
-   Grid or MLE the pair where `data/masters_cache.jsonl` has shares,
-   minimising `KL(masters || p(tau, beta))`; keep `eps` in the fit, because a
-   move absent from Masters takes `eps^beta`, not 0.
-3. **log-odds vs linear u.** The softmax is linear in `E = W + D/2`. At the
-   opening draw rate (D = 96.33 % at cp 0) that is nearly linear in `cp`, but
-   it saturates at large `cp` (u = 99.08 at 200 cp, a 98 % won position). Test
-   a softmax on `logit(E) = ln(E/(1-E))` instead: near balance
-   `logit ≈ du / 25` (the same as tau/25), away from it the two separate
-   (cp 100: logit 1.098 vs linear 4(E-0.5) = 0.999; cp 200: 4.682 vs 1.963),
-   and at high D(v) the logit is the Bradley-Terry coordinate.
-4. **Tablebase exact rows and the 8 -> 7 bridge.** `pieces <= 7`: one exact
-   move, weight 65,000, `entries = 1` (`build_endgame_tb7.py`). `pieces == 8`
-   is the bridge band (planned; `docs/ADAPTIVE_LICHESS_STAT_V1.md`): a
-   position whose child reaches a tablebase verdict must bypass the tau
-   softmax rather than be weighted by it.
+1. **Run the calibration on the laptop data.** The tooling and its synthetic
+   tests are in the tree; the fit has not been run on the real ledger
+   (`eval_history.jsonl`) with the real Masters cache
+   (`data/masters_cache.jsonl`). Inject the measured result: the KL-minimal
+   (`tau`, `beta`, `eps`) per score space, whether `logit` beats `linear`,
+   and whether `tau(m) = k * sigma_u(m)` beats the fixed `T_Elo = 16 tau`.
+   Replace `--sigma-cp` (assumed 10 cp, [estimate]) with the measured
+   multi-pass `sigma_u`.
+2. **Live tablebase for <= 7 pieces.** `build_endgame_tb7.py` is tested with
+   a fake tablebase only; a live Lichess tablebase call and a `tb7` JSONL
+   fed to `--tb7-override` have not been run yet.
+3. **The 8 -> 7 bridge.** `pieces == 8` is the bridge band (planned;
+   `docs/ADAPTIVE_LICHESS_STAT_V1.md`): a position whose child reaches a
+   tablebase verdict must bypass the tau softmax rather than be weighted by
+   it.
+4. **Material-adaptive tau, only if the fit supports it.** A 25 cp gap is
+   `du` = 2.06 at mat 78 but 0.73 at mat 17 (SF19): a fixed tau in `u` is
+   7.9 : 1 in the opening and 2.07 : 1 in the endgame for the same
+   centipawns. Adopt `tau(m)` only if it lowers the Masters KL.
