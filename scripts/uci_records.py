@@ -4,9 +4,26 @@ import chess
 import chess.polyglot
 
 
+def board_from_fen(fen):
+    """Board of a 4-field or 6-field FEN.
+
+    A 4-field FEN gets the default clocks `0 1`. A 6-field FEN is used as is.
+    The one malformed shape seen in practice, a 6-field FEN with `0 1` appended
+    again (8 fields), is cut back to its 6 fields. Any other field count is an error.
+    """
+    fields = fen.split()
+    if len(fields) == 8 and fields[6:] == ["0", "1"]:
+        fields = fields[:6]
+    if len(fields) == 4:
+        fields += ["0", "1"]
+    if len(fields) != 6:
+        raise ValueError(f"FEN must have 4 or 6 fields: {fen!r}")
+    return chess.Board(" ".join(fields))
+
+
 def board_for(row):
     """Board of a todo row, checked against its Polyglot key."""
-    board = chess.Board(row["fen"] + " 0 1")
+    board = board_from_fen(row["fen"])
     if not board.is_valid():
         raise ValueError(f"invalid position: {row['fen']}")
     if chess.polyglot.zobrist_hash(board) != int(row["key"], 16):

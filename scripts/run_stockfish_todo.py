@@ -24,7 +24,7 @@ import chess.engine
 import chess.polyglot
 
 import engine_meta
-from uci_records import board_for, evaluate, needed_lines
+from uci_records import board_for, board_from_fen, evaluate, needed_lines
 
 # An evaluation that hits one of these is retried on a new engine; other errors
 # such as ValueError are final for the row.
@@ -66,7 +66,7 @@ def finished_keys(path, rows):
     for number, line in enumerate(data[:keep].splitlines(), 1):
         try:
             record = json.loads(line)
-            board = chess.Board(record["fen"] + " 0 1")
+            board = board_from_fen(record["fen"])
             block = record["evals"][0]
             key = chess.polyglot.zobrist_hash(board)
         except (ValueError, KeyError, IndexError, TypeError) as err:
