@@ -1,0 +1,27 @@
+{
+  "schema": "polywdl.opening_checklist.v1",
+  "note": "SAN moves. 'prefix' is a move sequence from the start; 'expect' lists the moves the book should hold for the side to move after it. Transposition pairs must reach the same Polyglot key.",
+  "checks": [
+    {"id": "root", "prefix": "", "expect": ["e4", "d4", "c4", "Nf3", "g3"]},
+    {"id": "e4-replies", "prefix": "e4",
+     "expect": ["c5", "e5", "c6", "e6", "d5", "d6", "g6", "Nf6", "Nc6"]},
+    {"id": "e4-e5-after-nf3-nc6", "prefix": "e4 e5 Nf3 Nc6",
+     "expect": ["Bb5", "Bc4", "d4", "Nc3", "h3"]},
+    {"id": "ruy-lopez", "prefix": "e4 e5 Nf3 Nc6 Bb5", "expect": ["a6"]},
+    {"id": "italian", "prefix": "e4 e5 Nf3 Nc6 Bc4", "expect": ["Bc5", "Nf6"]},
+    {"id": "two-knights", "prefix": "e4 e5 Nf3 Nc6 Bc4 Nf6", "expect": ["Ng5"]},
+    {"id": "scotch", "prefix": "e4 e5 Nf3 Nc6 d4", "expect": ["exd4"]},
+    {"id": "four-knights", "prefix": "e4 e5 Nf3 Nc6 Nc3", "expect": ["Nf6"]},
+    {"id": "najdorf-6-bg5-replies", "prefix": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",
+     "expect": ["Bg5", "Be3", "Be2", "h3", "f4", "Bc4", "g3"]},
+    {"id": "najdorf-english-attack", "prefix": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5",
+     "expect": ["e6"]},
+    {"id": "najdorf-f4", "prefix": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5 e6",
+     "expect": ["f4"]}
+  ],
+  "transpositions": [
+    {"id": "two-knights-move-order",
+     "a": "e4 e5 Nf3 Nc6 Bc4 Nf6",
+     "b": "e4 e5 Nf3 Nf6 Bc4 Nc6"}
+  ]
+}
