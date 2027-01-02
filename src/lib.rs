@@ -13,6 +13,7 @@
 //! * [`build`] — v0.2 `build-book`: streaming pass 1 + BFS pass 2 + manifest.
 //! * [`sha256`] — minimal SHA-256 for the deterministic build manifest.
 //! * [`doe`] — v0.9 drop-out expansion planner (priority heap, DAG reach merge, tiers).
+//! * [`reach`] — v1.0 reach-phase lanes: log reach, sharpness, phases, endgame tunnel.
 
 pub mod audit_check;
 pub mod audit_header;
@@ -34,6 +35,8 @@ pub mod plan;
 pub mod plan_json;
 pub mod polyglot;
 pub mod profile;
+pub mod reach;
+pub mod reach_json;
 pub mod san;
 pub mod sha256;
 pub mod shard_audit;
