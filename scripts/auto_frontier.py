@@ -27,6 +27,7 @@ in JSON so a restarted run resumes the cycle count. Stdlib only; policy
 helpers are pure so tests can exercise them directly.
 """
 import argparse
+import atexit
 import errno
 import json
 import math
@@ -51,8 +52,74 @@ CYCLE_HISTORY = 20
 # backoff instead of killing the whole night's loop.
 REPLACE_ATTEMPTS = 8
 REPLACE_DELAYS = (0.25, 0.5, 1.0, 2.0, 4.0, 4.0, 4.0, 4.0)
+# One loop per --work directory: a second live run exits 2 instead of writing
+# the same cycle (two PowerShell windows once merged cycle0016 twice).
+LOCK_NAME = ".auto_frontier.lock"
 LOCK_WINERRORS = (5, 32, 33)
 LOCK_ERRNOS = (errno.EACCES, errno.EBUSY, errno.EPERM)
+
+
+def pid_alive(pid):
+    """True when a process with `pid` exists (POSIX and Windows)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def acquire_lock(work):
+    """Take `work/.auto_frontier.lock` for this process and return its path.
+
+    The lock records our PID. Another live owner stops the run with exit 2; a
+    lock left by a dead process (stale PID) is replaced.
+    """
+    path = os.path.join(work, LOCK_NAME)
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    owner = int(f.read().strip() or "0")
+            except (OSError, ValueError):
+                owner = 0
+            if pid_alive(owner):
+                print(f"auto_frontier: {path} is held by a running process (pid {owner}); "
+                      f"another loop already uses --work {work}", file=sys.stderr)
+                raise SystemExit(2)
+            os.remove(path)  # stale lock of a dead run
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        return path
+    print(f"auto_frontier: could not take {path}; another run started at the same time",
+          file=sys.stderr)
+    raise SystemExit(2)
+
+
+def release_lock(path):
+    """Remove the lock file when this process still owns it."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            owner = int(f.read().strip() or "0")
+        if owner == os.getpid():
+            os.remove(path)
+    except (OSError, ValueError):
+        pass
 
 
 def plan_argv(bin_, master, freq, work, cfg):
@@ -644,6 +711,7 @@ def main(argv=None):
         cfg["build_every_new"] = args.build_every_new or 0
         cfg["build_every_cycles"] = args.build_every_cycles or 0
     os.makedirs(args.work, exist_ok=True)
+    atexit.register(release_lock, acquire_lock(args.work))
     state_path = os.path.join(args.work, "state.json")
     state = ensure_state(load_state(state_path))
     if state["limit"] is None:
