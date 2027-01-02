@@ -8,21 +8,22 @@ laptop-built book you can drop straight into any Polyglot-aware chess GUI.
 
 | File | Positions | Entries | Size | Depth | SHA-256 | Updated (KST) |
 |---|---:|---:|---:|---:|---|---|
-| [`laptop_deep50.bin`](https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin) | 14,689 | 23,757 | 380,112 B | 50 plies | `81552c5e74e0d9e771c34bd48e9446ef9faeb2e8e558a0398a3b5efdb8e71541` | 2027-01-01 21:42 |
+| [`laptop_adaptive_v011.bin`](https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_adaptive_v011.bin) | 29,910 | 147,840 | 2,365,440 B (2.26 MiB) | 50 plies | `19f2dbe87d3b5b788ab0bc56121c6906cbe9aa08d2624a46956963aacc50fb72` | 2027-01-02 20:49 |
+| [`laptop_deep50.bin`](https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin) | 26,705 | 94,976 | 1,519,616 B (1.45 MiB) | 50 plies | `5fc83c17ca48028432918c209b1a9d3a143c2e947ea5ba0059ecf188fce73ca8` | 2027-01-02 18:56 |
 | [`polywdl_sf19_deep50_w66_20270102.bin`](https://github.com/WhoSia/PolyWDL/releases/download/server-deep50-w66-20270102/polywdl_sf19_deep50_w66_20270102.bin) | 20,094 | 31,251 | 500,016 B | 50 plies | `03c0cc666225771d597cc3148a9be7e323b27e167d6e41a21eb5fb892519355e` | 2027-01-02 03:14 |
 
-**One-click download:**
-<https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin>
+**One-click download (recommended book):**
+<https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_adaptive_v011.bin>
 (release page: <https://github.com/WhoSia/PolyWDL/releases/tag/laptop-deep50-latest>)
 
 ```sh
-curl -L -o laptop_deep50.bin https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin
-sha256sum laptop_deep50.bin        # 81552c5e…8e71541
+curl -L -o laptop_adaptive_v011.bin https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_adaptive_v011.bin
+sha256sum laptop_adaptive_v011.bin   # 19f2dbe8…c50fb72
 ```
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_deep50.bin -OutFile laptop_deep50.bin
-(Get-FileHash laptop_deep50.bin -Algorithm SHA256).Hash.ToLower()
+Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/laptop-deep50-latest/laptop_adaptive_v011.bin -OutFile laptop_adaptive_v011.bin
+(Get-FileHash laptop_adaptive_v011.bin -Algorithm SHA256).Hash.ToLower()
 ```
 
 - **Rolling release.** `laptop-deep50-latest` is replaced as deeper Stockfish
@@ -62,11 +63,11 @@ that samples by weight (or choose the top move knowingly).
 ```python
 import chess, chess.polyglot
 
-with chess.polyglot.open_reader("laptop_deep50.bin") as reader:
+with chess.polyglot.open_reader("laptop_adaptive_v011.bin") as reader:
     board = chess.Board()
-    entry = reader.choice(board)          # weighted random by PolyWDL weight
-    print(entry.move, entry.weight)       # e2e4 35645  (54.84 %)
-    reader.get(board)                     # or simply the highest-weight move
+    entry = reader.get(board)             # highest-weight move
+    print(entry.move, entry.weight)       # g1f3 20496  (31.53 %)
+    pick = reader.choice(board)           # or weighted random by PolyWDL weight
 ```
 
 **Lucas Chess R6.** Set the engine's book to the `.bin`, and set the book reply
@@ -80,13 +81,13 @@ book depth. CLI: pass `book=` and `bookdepth=` per engine (or in `-each`);
 
 ```sh
 cutechess-cli -engine cmd=stockfish proto=uci name=SF -engine cmd=stockfish proto=uci name=SF2 \
-  -each tc=10+0.1 book=laptop_deep50.bin bookdepth=30 -rounds 10
+  -each tc=10+0.1 book=laptop_adaptive_v011.bin bookdepth=30 -rounds 10
 ```
 
 **Arena.** Arena's own books are `.abk`; to use a Polyglot `.bin`, run the
 engine through the PolyGlot adapter — `polyglot.ini` with
 `[PolyGlot] EngineCommand=<engine.exe>`, `Book=true`,
-`BookFile=laptop_deep50.bin` — and install `polyglot.exe` as the engine.
+`BookFile=laptop_adaptive_v011.bin` — and install `polyglot.exe` as the engine.
 Other standard Polyglot consumers (Cute Chess, python-chess, BanksiaGUI, the
 PolyGlot adapter) read the same file without changes.
 
