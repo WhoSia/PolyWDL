@@ -15,11 +15,13 @@ import datetime
 import glob
 import json
 import os
+import subprocess
 import sys
 
 import grid_common as grid
 
 LEASE = datetime.timedelta(hours=24)
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def shards(root):
@@ -129,6 +131,55 @@ def todo(root, sid, out):
     return 0
 
 
+def copy_new(src, dst):
+    """Byte copy into a new file; an existing submission is never overwritten."""
+    with open(src, "rb") as f, open(dst, "xb") as g:
+        g.write(f.read())
+
+
+def bundle(root, sid, handle, evals, engine, hash_mb):
+    """Copy runner output, sidecar and meta into grid/submissions, then commit it."""
+    stem = f"{sid}.{handle}"
+    claim_path = os.path.join(root, "grid", "claims", stem + ".json")
+    if not os.path.exists(claim_path):
+        raise SystemExit(f"{handle} holds no lease on {sid}")
+    shard = shard_of(root, sid)
+    sidecar = grid.read_json(evals + ".engine.json")
+    ident, engine_sha = sidecar["identity"], grid.sha256_file(engine)
+    if f"sha256:{engine_sha}" not in ident["command"]:
+        raise SystemExit("the runner used another engine binary than --engine")
+    if ident["hash_mb"] != hash_mb:
+        raise SystemExit(f"--hash {hash_mb} differs from the runner's {ident['hash_mb']}")
+    sub_dir = os.path.join(root, "grid", "submissions")
+    os.makedirs(sub_dir, exist_ok=True)
+    jsonl, side = os.path.join(sub_dir, stem + ".jsonl"), os.path.join(sub_dir, stem + ".engine.json")
+    copy_new(evals, jsonl)
+    copy_new(evals + ".engine.json", side)
+    subprocess.run([sys.executable, os.path.join(HERE, "commit_submission.py"), "commit",
+                    jsonl, "--root", root], check=True, capture_output=True)
+    commit = os.path.join(root, "grid", "commits", stem + ".json")
+    with open(jsonl, encoding="utf-8") as f:
+        lines = sum(1 for line in f if line.strip())
+    meta = {"schema": "polywdl.at_home_submission.v1", "shard_id": sid, "contributor": handle,
+            "claimed_at": grid.read_json(claim_path)["claimed_at"],
+            "submitted_at": grid.now().isoformat(timespec="seconds"),
+            "manifest_sha256": grid.sha256_file(grid.manifest_path(root)),
+            "shard_sha256": grid.sha256_file(grid.task_path(root, shard)),
+            "jsonl": {"name": stem + ".jsonl", "sha256": grid.sha256_file(jsonl),
+                      "bytes": os.path.getsize(jsonl), "lines": lines},
+            "engine": {"name": sidecar["engine"]["name"], "version": sidecar["engine"]["version"],
+                       "sha256": engine_sha, "threads": ident["threads"], "hash_mb": hash_mb,
+                       "depth": max(ident["depth"]), "multipv": max(ident["multipv"])},
+            "engine_meta": {"file": stem + ".engine.json", "sha256": grid.sha256_file(side)},
+            "commit": {"file": f"grid/commits/{stem}.json",
+                       "commitment": grid.read_json(commit)["commitment"]}}
+    meta_path = os.path.join(sub_dir, stem + ".meta.json")
+    with open(meta_path, "x", encoding="utf-8", newline="\n") as f:
+        json.dump(meta, f, indent=2)
+        f.write("\n")
+    return [jsonl, side, meta_path, commit]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default="at_home")
@@ -140,12 +191,20 @@ def main(argv=None):
     td = cmds.add_parser("todo")
     td.add_argument("--shard", required=True)
     td.add_argument("-o", "--out", required=True)
+    bd = cmds.add_parser("bundle")
+    for flag in ("--shard", "--handle", "--evals", "--engine"):
+        bd.add_argument(flag, required=True)
+    bd.add_argument("--hash", type=int, required=True)
     args = ap.parse_args(argv)
     at = grid.now()
     if args.cmd == "list":
         return list_states(args.root, at, args.json)
     if args.cmd == "claim":
         return claim(args.root, args.handle, args.shard, at)
+    if args.cmd == "bundle":
+        for path in bundle(args.root, args.shard, args.handle, args.evals, args.engine, args.hash):
+            print(path)
+        return 0
     return todo(args.root, args.shard, args.out)
 
 
