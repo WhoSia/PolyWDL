@@ -7,3 +7,4 @@ __pycache__/
 grid/work/
 data/lichess_cloud_cache.jsonl
 data/tb7_cache.json
+data/syzygy_book/
