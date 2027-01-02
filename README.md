@@ -287,6 +287,16 @@ python3 scripts/test_make_freq_table.py
 python3 scripts/test_verify_status.py
 ```
 
+## v0.9.8: check, merge, and join
+
+```sh
+polywdl check-evals incoming.jsonl --min-depth 14
+polywdl merge-evals -o master.jsonl master.jsonl incoming.jsonl
+```
+
+`merge-evals` keeps the deepest record per position; `build-book` keeps the first
+record per key, so merge first. Contributors: see `docs/JOIN_THE_WAVE.md`.
+
 ## License and data
 
 Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).

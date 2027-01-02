@@ -45,6 +45,15 @@
   entries under one position's key, with weight, probability, and whether the
   book move is legal in that position. It reports no WDL, because books do not
   store WDL.
+- `polywdl check-evals <EVAL.jsonl> [--min-depth 14] [--json <OUT.json>]`: validates
+  an incoming evaluation file (rejected lines, duplicate positions, depth range,
+  piece counts and how many positions have 7 pieces or fewer).
+- `polywdl merge-evals -o <OUT.jsonl> <IN.jsonl>...`: one record per position
+  key, the deepest wins (equal depth keeps the earlier record). `build-book`
+  keeps the first record per key, so merge before building.
+- `plan-doe --endgame-pieces N --endgame-boost B` (default off): positions with at
+  most N pieces get B times the priority. Default output is unchanged.
+- `docs/JOIN_THE_WAVE.md`: how a second machine computes a slice and hands it back.
 - `Move::to_uci()` writes promotions with their letter (`e7e8q`). The Wave 2
   test now includes promotions, and a new test checks promotion round-trips.
 
