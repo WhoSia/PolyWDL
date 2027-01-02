@@ -116,8 +116,13 @@ pub fn tunnel_json(t: &Tunnel) -> String {
     )
 }
 
-fn tunnel_task_count(plan: &LanePlan) -> usize {
-    plan.tunnels.iter().map(|t| t.tasks.len()).sum()
+/// Distinct tunnel (or shallow) tasks in the endgame lane: the plan dedupes
+/// blocked positions across anchors, so this is what the lane carries.
+pub fn tunnel_task_count(plan: &LanePlan) -> usize {
+    plan.endgame
+        .iter()
+        .filter(|t| t.anchor_key.is_some())
+        .count()
 }
 
 /// The compact `summary` object shared by the plan and the summary document.
