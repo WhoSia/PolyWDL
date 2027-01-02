@@ -120,13 +120,42 @@ PolyGlot adapter) read the same file without changes.
   keys ascending, weights descending within a key, `learn = 0`, standard
   castling encoding, per-position weight sum ≤ 65,535.
 - **Tooling** — the `polywdl` Rust CLI (`wdl`, `hash`, `stats`, `build-book`,
-  `plan-doe`, `tiers`, `book-diff`, `book-inspect`, `book-report`, `close`,
-  `book-stats`, `spot-check`, `grid-audit`, …) and the Python harness under
-  `scripts/` (audit, benchmark, shard verification, worker helpers).
+  `plan-doe`, `plan-lanes`, `plan-adaptive`, `history-append`,
+  `history-materialize`, `tiers`, `book-diff`, `book-inspect`, `book-report`,
+  `close`, `book-stats`, `spot-check`, `grid-audit`, …) and the Python harness
+  under `scripts/` (audit, benchmark, shard verification, worker helpers).
 - **Frequency + novelty planning** — `plan-doe --mode freq-novelty` ranks
   frontier positions by book reach times a real-game frequency factor and a
   novelty bonus (branch hot spots, book-vs-human disagreement, unexplored
   positions). See [`docs/FREQ_NOVELTY_V1_0.md`](docs/FREQ_NOVELTY_V1_0.md).
+- **Adaptive plan and evaluation ledger** — `plan-adaptive` turns Lichess
+  statistics into per-position width/depth (`profiles/adaptive_profiles.json`);
+  `history-append`/`history-materialize` keep every evaluation pass in one
+  append-only ledger and select or consensus-average the build view. Phase
+  rules in the profile: opening/middlegame keeps the full sigmoid,
+  `pieces <= 7` is a single exact move (tablebase), `pieces == 8` is the bridge
+  band. See [`docs/ADAPTIVE_LICHESS_STAT_V1.md`](docs/ADAPTIVE_LICHESS_STAT_V1.md).
+- **ChessBase-style child evaluation (scripts)** — `seed_opening_candidates.py`
+  builds the candidate tree (theory seeds in `profiles/theory_seeds.json`,
+  Lichess Masters cache, or every legal move under a ply cap; tablebase single
+  move at ≤7 pieces), `eval_children_single_pv.py` values each child position
+  with one single-PV search (cached by Polyglot key, so transpositions are
+  searched once) and joins the parent records that `build-book --profile
+  adaptive` reads, and `fetch_lichess_masters_cache.py` fills the resumable
+  Masters cache. The CLI does not call these yet. See
+  [`docs/CHESSBASE_CHILD_EVAL_DESIGN.md`](docs/CHESSBASE_CHILD_EVAL_DESIGN.md)
+  and [`docs/OPENING_CANDIDATE_CONTRACTS.md`](docs/OPENING_CANDIDATE_CONTRACTS.md).
+- **Lichess cloud eval, dump filter, depth policy** —
+  `fetch_lichess_cloud_eval.py` (small cloud-eval lookups, cached, labelled
+  `lichess_cloud_mixed`), `filter_lichess_eval_dump.py` (streams
+  `lichess_db_eval.jsonl(.zst)`, keeps only target positions, deepest eval
+  wins), and `adaptive_depth.py` (adaptive-v2 policy: depth 18/22 on contested
+  positions, cheaper on forced ones; standalone until wired into
+  `plan-adaptive`). See [`docs/LICHESS_CLOUD_EVAL.md`](docs/LICHESS_CLOUD_EVAL.md).
+- **FEN normalization** — `uci_records.board_from_fen` and
+  `run_stockfish_todo.py` accept 4-field and 6-field FEN rows and cut a
+  duplicated `0 1` pair (the malformed 8-field shape), so a position hashes to
+  the same Polyglot key across steps.
 
 ### Defaults (v0.2 production build)
 
@@ -221,6 +250,8 @@ the v0.2 two-pass streaming builder, its manifest and verification results.
 | v1.0 | `plan-lanes`: reach-phase lanes (log reach, sharpness, phases, endgame tunnel) and `auto_frontier.py --policy reach-phase` | [REACH_PHASE_V1_0.md](docs/REACH_PHASE_V1_0.md) |
 | v0.10.0 | release milestone (version `0.10.0`, source/tooling only — no `.bin` asset change): reach-phase lanes, runner retry, tunnel dedupe, WAVE 100 / 150+ roadmap | [CHANGELOG.md](CHANGELOG.md) |
 | v0.11 | adaptive width/depth from Lichess statistics (`plan-adaptive`, `--profile adaptive`), append-only `eval_history.jsonl` (`history-append`, `history-materialize`), classical opening coverage gate | [ADAPTIVE_LICHESS_STAT_V1.md](docs/ADAPTIVE_LICHESS_STAT_V1.md) |
+| v0.11 | ChessBase-style child evaluation scripts: candidate tree, single-PV child values, masters cache, per-move checklist | [CHESSBASE_CHILD_EVAL_DESIGN.md](docs/CHESSBASE_CHILD_EVAL_DESIGN.md), [OPENING_CANDIDATE_CONTRACTS.md](docs/OPENING_CANDIDATE_CONTRACTS.md) |
+| v0.11 | Lichess cloud-eval lookups, eval dump stream filter, adaptive-v2 depth policy | [LICHESS_CLOUD_EVAL.md](docs/LICHESS_CLOUD_EVAL.md) |
 
 Per-version history and measurements are in [CHANGELOG.md](CHANGELOG.md),
 [DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md),
@@ -364,6 +395,7 @@ profiles/worker_profiles.json    worker routes server/laptop/both (polywdl.worke
 profiles/deep_profiles.json      deep-40/deep-50 recipes (polywdl.deep_profiles.v1)
 profiles/engine_pins.json        Stockfish 19 SHA-256 pins
 profiles/adaptive_profiles.json  adaptive-v1 planner profile (polywdl.adaptive.v1)
+profiles/theory_seeds.json       curated opening theory seeds (polywdl.theory_seeds.v1)
 scripts/audit_book.py            book auditor (stdlib + optional python-chess BFS)
 scripts/bench_vs_gmopenings.py   head-to-head benchmark against GMopenings.bin
 scripts/make_freq_table.py       Polyglot book / Lichess explorer cache -> freq JSONL
@@ -372,6 +404,14 @@ scripts/frontier_todo.py         plan-doe --tasks rows -> stockfish todo rows
 scripts/auto_frontier.py         self-driving plan-evaluate-merge-build loop (legacy / reach-phase), lock per --work
 scripts/lichess_fetch.py         Lichess opening explorer -> offline statistics cache (stdlib)
 scripts/check_classical_coverage.py  classical opening coverage gate (suite: fixtures/classical_lines.tsv)
+scripts/check_opening_coverage.py    per-move classic openings checklist (34 moves + transpositions)
+scripts/seed_opening_candidates.py   candidate tree: theory seeds, masters cache, tablebase at <=7 pieces
+scripts/eval_children_single_pv.py   single-PV child values (key-cached) joined to parent records
+scripts/fetch_lichess_masters_cache.py  resumable Lichess Masters cache (data/masters_cache.jsonl)
+scripts/fetch_lichess_cloud_eval.py  Lichess cloud-eval lookups with a JSONL cache
+scripts/filter_lichess_eval_dump.py  stream-filter lichess_db_eval.jsonl(.zst) to target positions
+scripts/adaptive_depth.py        adaptive-v2 depth policy (contested / forced), standalone
+scripts/uci_records.py           UCI analysis -> Lichess-schema record, 4/6-field FEN normalization
 scripts/verify_shard.py          shard verifier (grid contributors)
 scripts/verify_status.py         status JSON vs .bin (bytes, sha256, positions, entries)
 data/server_deep50_status.json   server deep-50 WAVE 66 status
@@ -393,6 +433,10 @@ python3 scripts/test_make_freq_table.py
 python3 scripts/test_verify_status.py
 python3 scripts/test_reach_phase.py
 python3 scripts/test_check_classical_coverage.py
+python3 scripts/test_adaptive_depth.py
+python3 scripts/test_fen_normalize.py
+python3 scripts/test_fetch_lichess_cloud_eval.py
+python3 scripts/test_filter_lichess_eval_dump.py
 python3 -m pytest -q scripts
 ```
 
