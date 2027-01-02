@@ -196,5 +196,45 @@ class Submitted(Fixture):
         self.write_json(f"grid/submissions/{stem}.meta.json", meta)
 
 
+class VerifyTest(Submitted):
+    def test_honest_submission_passes_and_gets_a_receipt(self):
+        stem = self.submit()
+        result = self.verify(stem, "--recheck", "--engine", self.engine, "--receipt")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(grid.verified(self.root, "s0001"))
+        self.assertEqual(shard_claim.state(self.root, "s0001", grid.now()), "verified")
+        receipt = grid.read_json(self.path("s0001", "verified"))
+        self.assertEqual((receipt["schema"], receipt["strict_engine"], receipt["records"]),
+                         ("polywdl.at_home_receipt.v1", True, 5))
+        self.assertEqual((receipt["spot_check"]["drawn"], receipt["spot_check"]["mismatched"]), (1, 0))
+
+    def test_altered_values_are_caught_by_recheck(self):
+        stem = self.submit()
+
+        def bump(recs):
+            for rec in recs:
+                for pv in rec["evals"][0]["pvs"]:
+                    if "cp" in pv:
+                        pv["cp"] += 1
+            return recs
+
+        self.rewrite(stem, bump)
+        self.assertEqual(self.verify(stem, "--recheck", "--engine", self.engine, "--receipt").returncode, 1)
+        failed = grid.read_json(self.path("s0001.alice", "failed"))
+        self.assertEqual(len(failed["keys"]), 1)
+        self.assertFalse(os.path.exists(self.path("s0001", "verified")))
+
+    def test_other_engine_binary_is_inconclusive_without_ban(self):
+        stem = self.submit()
+        other = os.path.join(self.base, "other.sh")
+        with open(other, "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\nexec "{sys.executable}" "{MOCK}" ok\n# another build\n')
+        os.chmod(other, 0o755)
+        result = self.verify(stem, "--recheck", "--engine", other, "--receipt")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(os.path.exists(self.path("s0001.alice", "failed")))
+        self.assertFalse(os.path.exists(self.path("s0001", "verified")))
+
+
 if __name__ == "__main__":
     unittest.main()
