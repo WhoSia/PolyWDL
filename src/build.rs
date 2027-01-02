@@ -465,7 +465,8 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
     })
 }
 
-pub(crate) fn json_f64(x: f64) -> String {
+/// Format a finite `f64` for a JSON document (whole numbers keep one decimal).
+pub fn json_f64(x: f64) -> String {
     if x.is_finite() && x == x.trunc() && x.abs() < 1e15 {
         format!("{x:.1}")
     } else {
