@@ -21,6 +21,7 @@ import chess
 import chess.polyglot
 
 import grid_common as grid
+import render_leaderboard
 import shard_claim
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -279,6 +280,57 @@ class RejectTest(Submitted):
         self.assertEqual(self.verify(stem, "--quarantine-contributor").returncode, 1)
         self.assertTrue(os.path.exists(self.path("s0002.alice", "failed")))
         self.assertEqual(shard_claim.state(self.root, "s0002", grid.now()), "open")
+
+
+class LeaderboardTest(Submitted):
+    def render(self, name="board"):
+        out, js = os.path.join(self.base, name + ".md"), os.path.join(self.base, name + ".json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = render_leaderboard.main(["--root", self.root, "--out", out, "--json", js,
+                                            "--now", "2027-01-03T00:00:00+00:00"])
+        self.assertEqual(code, 0)
+        with open(out, encoding="utf-8") as f, open(js, encoding="utf-8") as g:
+            return f.read(), json.loads(g.read())
+
+    def optin(self, rows):
+        self.write_json("contributors.json", rows)
+
+    def test_opted_in_contributor_is_ranked_with_nickname_only(self):
+        stem = self.submit()
+        self.assertEqual(self.verify(stem, "--recheck", "--engine", self.engine, "--receipt").returncode, 0)
+        self.optin([{"handle": "alice", "nickname": "Alice_1", "public": True}])
+        text, doc = self.render()
+        self.assertIn("| 1 | Alice_1 | 1 | 5 |", text)
+        self.assertNotIn("alice", text)
+        self.assertEqual(doc["progress"], {"open": 1, "claimed": 0, "submitted": 0, "verified": 1})
+
+    def test_handle_without_opt_in_is_not_shown(self):
+        stem = self.submit()
+        self.assertEqual(self.verify(stem, "--recheck", "--engine", self.engine, "--receipt").returncode, 0)
+        text, doc = self.render()
+        self.assertEqual(doc["contributors"], [])
+        self.assertIn("No opted-in contributor", text)
+
+    def test_receipt_that_no_longer_matches_is_stale(self):
+        stem = self.submit()
+        self.assertEqual(self.verify(stem, "--recheck", "--engine", self.engine, "--receipt").returncode, 0)
+        self.optin([{"handle": "alice", "nickname": "Alice_1", "public": True}])
+        with open(os.path.join(self.root, "grid", "submissions", stem + ".jsonl"), "a", encoding="utf-8") as f:
+            f.write("\n")
+        _, doc = self.render()
+        self.assertEqual((doc["stale_receipts"], doc["contributors"]), (1, []))
+
+    def test_same_now_gives_identical_bytes(self):
+        self.submit()
+        self.optin([])
+        first = self.render("one")[0]
+        self.assertEqual(first, self.render("two")[0])
+
+    def test_bad_nickname_is_refused(self):
+        self.optin([{"handle": "alice", "nickname": "<b>x", "public": True}])
+        with self.assertRaises(SystemExit):
+            self.render()
 
 
 if __name__ == "__main__":
