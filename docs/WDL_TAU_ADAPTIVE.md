@@ -42,3 +42,11 @@ move at 30 %. Tau 5 is the choice that meets both bars.
 | sf19 | SF19 | 5.0 | measured (model numbers above) |
 | sf171 | SF171 | 1.0 | not re-measured, keeps production tau |
 | lc0 | none | 1.0 | reserved slot, `model_for_engine` errors |
+
+## sf171 reference tau [추정]
+
+[추정] Not measured. SF171 gives a steeper utility change per cp at material 78
+(Δu for Δcp 25 = 2.670, against 2.063 for SF19). Keeping the same cp sensitivity as
+the measured SF19 tau 5 gives tau_sf171 ≈ 5 × 2.670 / 2.063 ≈ 6.5. This is a model
+estimate, not a book measurement. `ENGINE_SCALES` keeps sf171 at 1.0 until a real
+SF171 book is measured, so no production or adaptive output changes.
