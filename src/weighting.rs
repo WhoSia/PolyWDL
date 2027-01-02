@@ -27,6 +27,37 @@ pub const DEFAULT_BETA: f64 = 0.0;
 pub const DEFAULT_MULTIPV: usize = 5;
 /// Maximum tree depth in plies for the production build (BFS expansion, v0.2).
 pub const DEFAULT_MAX_PLY: u32 = 30;
+
+/// Ply limit rule. Every position may expand to `max_ply` plies; a position with
+/// at most `endgame_pieces` pieces may expand to `endgame_max_ply` instead.
+/// Endgames branch narrowly, so a deeper cap there costs few evaluations.
+/// `endgame_pieces == 0` switches the rule off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlyRule {
+    pub max_ply: u32,
+    pub endgame_pieces: u32,
+    pub endgame_max_ply: u32,
+}
+
+impl PlyRule {
+    /// The rule with no endgame exception.
+    pub fn flat(max_ply: u32) -> Self {
+        Self {
+            max_ply,
+            endgame_pieces: 0,
+            endgame_max_ply: 0,
+        }
+    }
+
+    /// Ply cap for a position with `pieces` pieces on the board (0 = unknown).
+    pub fn cap(&self, pieces: usize) -> u32 {
+        if self.endgame_pieces > 0 && pieces > 0 && pieces as u32 <= self.endgame_pieces {
+            self.endgame_max_ply.max(self.max_ply)
+        } else {
+            self.max_ply
+        }
+    }
+}
 /// Quantized weight sum per position (headroom below 65,535).
 pub const QUANT_SUM: u32 = 65_000;
 /// Largest per-position weight sum that fits the 16-bit convention.
@@ -585,5 +616,42 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod ply_rule_tests {
+    use super::PlyRule;
+
+    #[test]
+    fn flat_rule_caps_every_position_at_max_ply() {
+        let r = PlyRule::flat(30);
+        assert_eq!(r.cap(0), 30);
+        assert_eq!(r.cap(5), 30);
+        assert_eq!(r.cap(32), 30);
+    }
+
+    #[test]
+    fn endgame_cap_applies_only_at_or_below_the_piece_threshold() {
+        let r = PlyRule {
+            max_ply: 50,
+            endgame_pieces: 12,
+            endgame_max_ply: 120,
+        };
+        assert_eq!(r.cap(12), 120);
+        assert_eq!(r.cap(3), 120);
+        assert_eq!(r.cap(13), 50);
+        // unknown piece count (0) never gets the endgame exception
+        assert_eq!(r.cap(0), 50);
+    }
+
+    #[test]
+    fn endgame_cap_never_lowers_the_base_cap() {
+        let r = PlyRule {
+            max_ply: 50,
+            endgame_pieces: 12,
+            endgame_max_ply: 20,
+        };
+        assert_eq!(r.cap(4), 50);
     }
 }
