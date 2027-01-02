@@ -4,7 +4,11 @@
 //! popularity prior, the optional top-k cap, MultiPV and the BFS depth.
 //! `balanced` is the v0.2 production default unchanged; `sharp`, `wide` and
 //! `tournament` trade diversity against concentration; `tier-s`, `tier-m`
-//! and `tier-l` are the v0.9 Tier rules (see `doe::tier`).
+//! and `tier-l` are the legacy v0.9 Tier rules (see `doe::tier`, kept for
+//! reproduction only - their fixed top-k cap cuts main lines); `adaptive` is
+//! the recommended full-sigmoid profile: no top-k cap and no blunder cut, so
+//! every evaluated line is kept and only its WDL sigmoid weight (quantized to
+//! `u16`, minimum 1) compresses it.
 
 use crate::build::BuildConfig;
 use crate::weighting::{DEFAULT_MAX_PLY, DEFAULT_MULTIPV};
@@ -24,7 +28,7 @@ pub struct BookProfile {
 }
 
 /// Every profile `--profile` accepts, in display order.
-pub const PROFILES: [BookProfile; 7] = [
+pub const PROFILES: [BookProfile; 8] = [
     BookProfile {
         name: "balanced",
         description: "v0.2 production default: tau 1.0, delta-u 5, delta-cp 150, MultiPV 5, max_ply 30",
@@ -101,6 +105,17 @@ pub const PROFILES: [BookProfile; 7] = [
         top_k: Some(3),
         multipv: 5,
         max_ply: 30,
+    },
+    BookProfile {
+        name: "adaptive",
+        description: "Adaptive full-sigmoid (recommended): no top-k cap, every evaluated line kept (delta-u 100, delta-cp 10000), MultiPV 8, max_ply 50",
+        tau: 1.0,
+        cutoff_delta_u: 100.0,
+        cutoff_delta_cp: 10_000,
+        beta: 0.0,
+        top_k: None,
+        multipv: 8,
+        max_ply: 50,
     },
 ];
 
@@ -221,5 +236,23 @@ mod tests {
         assert!(w.max_ply > b.max_ply);
         assert!(t.tau < b.tau && t.cutoff_delta_u < b.cutoff_delta_u);
         assert!(t.max_ply <= b.max_ply);
+    }
+
+    #[test]
+    fn adaptive_is_the_full_sigmoid_profile_without_a_top_k_cap() {
+        let a = BookProfile::parse("adaptive").unwrap();
+        assert_eq!(a.top_k, None);
+        assert_eq!(a.beta, 0.0);
+        assert_eq!((a.multipv, a.max_ply), (8, 50));
+        // delta-u 100 = the whole 0..100 WDL range, so no evaluated line is cut.
+        assert!(a.cutoff_delta_u >= 100.0);
+        assert!(a.cutoff_delta_cp >= 10_000);
+        let mut cfg = BuildConfig::default();
+        a.apply(&mut cfg);
+        assert!(cfg.validate().is_ok());
+        assert_eq!(cfg.weight.top_k, None);
+        // The legacy narrow tiers stay available but are not the default.
+        assert_eq!(BookProfile::parse("tier-s").unwrap().top_k, Some(2));
+        assert_eq!(BuildConfig::default().weight.top_k, None);
     }
 }
