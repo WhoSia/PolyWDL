@@ -136,3 +136,98 @@ existing commit-reveal pair:
 `commit_submission.py commit`; it never edits a value. On the maintainer's own machines the
 maintainer commits the bundle directly; an outside contributor commits it on their branch
 and opens the PR.
+
+## 6. Verification and anti-cheat
+
+```sh
+python3 scripts/verify_submission.py at_home/grid/submissions/s0001.alice.jsonl \
+    --root at_home [--recheck --engine /path/sf19] [--seed 64hex] [--receipt] [--quarantine-contributor]
+```
+
+Exit codes: **0** pass (a receipt is written only with `--receipt` after a passed recheck;
+`--receipt` without `--recheck` is an error), **1** reject (static problem or mismatch →
+`failed/` record), **2** inconclusive (engine missing or another binary → no receipt, no ban).
+
+**Static checks** (no engine; every one must hold):
+
+- Names: `<shard>.<handle>` matches the path, `handle` matches `HANDLE`, `meta.contributor`,
+  the meta's file names and the claim's holder; `meta.claimed_at == claim.claimed_at`;
+  the shard is in the manifest; `sha256(tasks/shards/<file>) == manifest shard sha256`.
+- Size and line ceilings from §3 hold; `jsonl.sha256/bytes/lines` equal the real file;
+  `manifest_sha256`, `shard_sha256`, `engine_meta.sha256` equal the real files.
+- Commit-reveal: commit file exists, `commitment == SHA-256(nonce "\n" filebytes)`, reveal
+  exists, `committed_at ≤ submitted_at`, both timestamps have a zone. A handle with
+  `failed/<shard>.<handle>.json` is refused immediately.
+- Engine: name and version equal the manifest pin; `engine.sha256 ∈ pins(manifest.engine)`;
+  `threads == 1`; `depth ≥ params.depth`; `multipv ≥ params.multipv`; `1 ≤ hash_mb ≤ 4096`.
+  Sidecar: schema `polywdl.engine.v1`, `identity.command` contains `sha256:<engine.sha256>`,
+  `identity.threads == 1`, `identity.hash_mb == engine.hash_mb`, `max(identity.depth) ≥
+  params.depth`, `max(identity.multipv) ≥ params.multipv`, `identity.script_version` present,
+  sidecar engine name equals the pin name.
+- Records: each line is JSON with one `evals[0]` block; block `depth ≥ params.depth`;
+  `len(pvs) == min(params.multipv, legal move count)`; `board_from_fen(fen)` is valid;
+  `zobrist(fen) == task key`; each PV's first UCI token is a legal, distinct move and every
+  later token is a legal continuation; each PV has `cp` or `mate`; the key set equals the
+  shard's task keys exactly — no duplicate, no missing position, nothing outside the shard.
+
+**Deterministic 2 % spot-check** (`--recheck`; quorum 2, the rule of `docs/SPOT_CHECK.md`):
+
+- Draw: strata ply 0–9, 10–19, 20+; `ceil(0.02 × n)` positions per non-empty stratum (at
+  least 1), ordered by `SHA-256(seed ":" shard ":" commitment ":" key)` hex ascending.
+  A 312-position shard (strata 80/150/82) draws 2 + 3 + 2 = 7 positions.
+- Seed: 32 random bytes (64 hex), drawn **after** the commit is merged; recorded in the plan
+  and the receipt so anyone can repeat the draw. Recheck: the drawn todo rows go through
+  `run_stockfish_todo.evaluate` with the maintainer's `--engine`, whose SHA-256 must equal
+  `engine.sha256` (another binary → exit 2), `Threads 1`, `Hash = engine.hash_mb`,
+  `depth = params.depth`, a fresh `game=object()` per position. `depth`, `knodes` and every
+  `pvs[]` entry (`line`, `cp`/`mate`) must be equal. Any difference → reject and write
+  `grid/failed/<shard>.<handle>.json` `{shard_id, contributor, submission_sha256, keys:[…],
+  reason, at}`.
+- Stated limits (measured numbers from `docs/SPOT_CHECK.md`): this deters bulk fabrication,
+  not a forger who edits a few unremarkable values (≈ 2 % hit chance for 1 edit, 93 % for
+  100 edits in 400 positions); a handle is self-chosen — match it to the PR author;
+  cross-platform equality is unmeasured, so a Windows submission is only rechecked with the
+  Windows binary (and a Linux one with the Linux binary).
+
+**Receipt** — `grid/verified/<shard>.json`, `polywdl.at_home_receipt.v1`: `shard_id,
+contributor, submission, sha256, meta_sha256, records, manifest_sha256, engine_sha256,
+depth, multipv, spot_check {seed, epsilon, drawn, strata, matched, mismatched},
+strict_engine: true, verified_at`. The names `submission`, `sha256` and `manifest_sha256`
+keep `grid_common.verified()` working unchanged.
+
+**Trust boundary.** The verifier parses JSON only — no `eval`, no `exec`, no subprocess on
+anything a submission names; the engine binary is always the maintainer's own `--engine`
+argument checked against the pin. Receipts are the maintainer's statements; a PR never
+writes `verified/`, `failed/` or `spot_checks/`.
+
+## 7. Contributor experience ("the fun part")
+
+- **One-line worker** — dry run by default; `-Run` / `--run` starts the engine:
+
+```powershell
+.\scripts\run_worker.ps1 -Handle alice -Engine C:\sf19\stockfish-windows-x86-64-universal.exe -Run
+```
+```sh
+./scripts/run_worker.sh --handle alice --engine /opt/sf19/stockfish --hash 64 --run
+```
+
+  Steps: pin verdict (`sha256` ∈ `profiles/engine_pins.json`) → `shard_claim.py claim`
+  → `shard_claim.py todo -o work/todo.jsonl` → `run_stockfish_todo.py todo.jsonl -o
+  work/<stem>.jsonl --engine … --threads 1 --hash <h> --max-retries 3` → `shard_claim.py
+  bundle` → `commit_submission.py commit`. An interrupted run resumes on the same command
+  (the runner checkpoints by key). It prints the files to commit and nothing else: no
+  network, no install. `-Shard s0001` picks a shard; without it the lowest open shard is
+  leased. `-Hash` defaults to 64 and is held to 1–4096.
+- **Leaderboard** — `python3 scripts/render_leaderboard.py --root at_home` writes
+  `docs/leaderboard.json` (`polywdl.leaderboard.v1`) and `docs/LEADERBOARD.md`: rank,
+  nickname or handle, verified shards, verified positions, engine version, last verified
+  date; totals plus the state bar (`#` verified, `+` submitted, `-` claimed, `.` open, as in
+  `docs/PROGRESS_SPEC.md`). Only handles listed in `at_home/contributors.json` as
+  `{"handle":"alice","nickname":"…","public":true}` are ranked — opt-in, no entry means not
+  shown. Deterministic: `--now ISO` pins `generated_at`. Receipts that no longer match
+  their files are skipped and counted as stale.
+- **Live progress without a server** — `docs/leaderboard.json` is static, so GitHub Pages
+  (branch `/docs`, free) can render a small `docs/at_home.html` from it; turning Pages on is
+  a settings toggle, not part of the MVP. The JSON carries
+  `progress {open, claimed, submitted, verified}` over shards and `failed_records`, counted
+  with `shard_claim.state()` so the numbers cannot drift from the lease rules.
