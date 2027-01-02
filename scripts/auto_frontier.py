@@ -297,6 +297,59 @@ def replace_with_backup(master, staged):
     return bak
 
 
+def tail_line(path, limit=4096):
+    """The last non-empty line of a file (small read from the end)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - limit))
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    lines = [line for line in data.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def brief_plan(path):
+    """One line from a plan summary JSON (`doe` or `lanes` schema)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    s = doc.get("summary", {})
+    if "phase_counts" in s:
+        p = s["phase_counts"]
+        lc = s.get("lane_counts", {})
+        t = s.get("tunnels", {})
+        return (
+            f"lanes: opening={lc.get('opening', 0)} middlegame={lc.get('middlegame', 0)} "
+            f"endgame={lc.get('endgame', 0)} | phases: {p.get('opening', 0)}/"
+            f"{p.get('middlegame', 0)}/{p.get('endgame', 0)} min_pieces={s.get('min_pieces')} "
+            f"| tunnels: anchors={t.get('anchors', 0)} reached={t.get('reached', 0)} "
+            f"tasks={t.get('tasks', 0)}"
+        )
+    return (
+        f"plan-doe: evaluated={s.get('evaluated')} entries={s.get('entries_emitted')} "
+        f"unique_keys={s.get('unique_keys')} no_record_leaves={s.get('no_record_leaves')}"
+    )
+
+
+def run(argv, log, out_path=None):
+    """Run a child command; with `out_path` its stdout goes to that file and
+    only the last line is logged (plan output can be tens of thousands of rows)."""
+    log(" ".join(argv))
+    if out_path is None:
+        subprocess.run(argv, check=True)
+        return
+    with open(out_path, "w", encoding="utf-8") as f:
+        subprocess.run(argv, check=True, stdout=f)
+    tail = tail_line(out_path)
+    if tail:
+        log(f"  -> {out_path}: {tail[:200]}")
+
+
 
 
 def main(argv=None):
