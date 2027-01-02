@@ -65,3 +65,24 @@ class RowChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoBareClockSuffix(unittest.TestCase):
+    """The parsing sites use board_from_fen, not a bare ' 0 1' suffix."""
+
+    FILES = (
+        "shard_checks.py",
+        "seed_opening_candidates.py",
+        "eval_children_single_pv.py",
+        "run_stockfish_todo.py",
+        "uci_records.py",
+    )
+
+    def test_no_file_appends_a_bare_clock_pair(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        for name in self.FILES:
+            with open(os.path.join(here, name)) as f:
+                text = f.read()
+            with self.subTest(file=name):
+                self.assertNotIn('["fen"] + " 0 1"', text)
+                self.assertNotIn('fen + " 0 1"', text)
