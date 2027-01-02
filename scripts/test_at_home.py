@@ -333,5 +333,36 @@ class LeaderboardTest(Submitted):
             self.render()
 
 
+class WorkerTest(Submitted):
+    def worker(self, *args, pinned=True):
+        pins = os.path.join(self.base, "pins.json")
+        sha = grid.sha256_file(self.engine) if pinned else "0" * 64
+        with open(pins, "w", encoding="utf-8") as f:
+            json.dump({"name": "MockEngine", "sha256": {"linux": sha}}, f)
+        env = dict(os.environ, POLYWDL_ROOT=self.root, POLYWDL_PINS=pins)
+        script = os.path.join(HERE, "run_worker.sh")
+        return subprocess.run(["sh", script, *args], env=env, capture_output=True, text=True)
+
+    def test_dry_run_writes_nothing(self):
+        result = self.worker("--handle", "alice", "--engine", self.engine)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "grid", "claims")))
+
+    def test_unpinned_engine_is_refused(self):
+        result = self.worker("--handle", "alice", "--engine", self.engine, "--run", pinned=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not a pinned", result.stderr)
+
+    def test_run_produces_a_bundle_that_verifies(self):
+        result = self.worker("--handle", "alice", "--engine", self.engine, "--run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("s0001.alice.meta.json", result.stdout)
+        subprocess.run([sys.executable, os.path.join(HERE, "commit_submission.py"), "reveal",
+                        os.path.join(self.root, "grid", "submissions", "s0001.alice.jsonl"),
+                        "--root", self.root], check=True, capture_output=True)
+        check = self.verify("s0001.alice", "--recheck", "--engine", self.engine, "--receipt")
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
