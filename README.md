@@ -300,7 +300,10 @@ polywdl plan-adaptive tasks.jsonl --stats lichess_stats.jsonl -o todo.jsonl --ma
 python3 scripts/run_stockfish_todo.py todo.jsonl -o wave.jsonl --engine stockfish
 # append-only ledger: never overwrite a pass; materialize the build view + report
 polywdl history-append -o eval_history.jsonl wave.jsonl --source server --sf-ver sf_19
-polywdl history-materialize eval_history.jsonl -o master.jsonl --report history_report.json
+# consensus view: average passes per move (depth^2*knodes within the depth window)
+# and keep the per-move union of passes (up to 20 lines per position)
+polywdl history-materialize eval_history.jsonl -o master.jsonl --report history_report.json \
+    --consensus --depth-window 8 --max-lines 20
 # adaptive profile: no top-k cap, no blunder cut, every PV line kept (multipv 0 = all)
 polywdl build-book master.jsonl -o book.bin --profile adaptive --max-ply 50
 # hard gates: structure + reachability, then the classical opening coverage
@@ -317,6 +320,18 @@ python3 scripts/check_classical_coverage.py book.bin --evals master.jsonl
   `--profile adaptive`) or `needs_eval` (the engine never returned it: evaluate
   that position again with `plan-adaptive`). Full guide:
   [ADAPTIVE_LICHESS_STAT_V1.md](docs/ADAPTIVE_LICHESS_STAT_V1.md).
+- The shipped `laptop_adaptive_v011.bin` was built this way from an
+  `eval_history.jsonl` ledger of 32,739 pass records (`multi_pass` 2,154 ·
+  `unanimous` 1,416 · `split` 738 · `agreement_mean` 0.833). The consensus
+  materialization above keeps the union of moves across passes; the classical
+  gate then reaches 30/30 FULL (`focus_ok` 30/30, `missing` 0,
+  `position_absent` 0, `move_missing` 0).
+- Phase rules in `plan-adaptive`: opening/middlegame keeps the whole sigmoid;
+  `pieces <= 7` is planned as one exact move (tablebase answer) and
+  `pieces == 8` is the bridge band. The tablebase fetch and the 8-piece bridge
+  solver are designed in
+  [ADAPTIVE_LICHESS_STAT_V1.md](docs/ADAPTIVE_LICHESS_STAT_V1.md) (§5, §9) and
+  not wired into the CLI yet.
 
 ## Honest limits
 
@@ -334,10 +349,20 @@ python3 scripts/check_classical_coverage.py book.bin --evals master.jsonl
   2/3/3): they cut main lines (the WAVE 66 `tier-s` book misses `6. Bg5`, the
   `1. e4` French/Caro-Kann/Scandinavian/Pirc/Modern replies and every `1. d4`
   line). Use `--profile adaptive` and the coverage gate above.
-- **The rolling deep-50 book is a laptop build** (SF19 depth 14, `tier-s`
-  rule, 14,689 positions). The Tier S/M/L targets (295k / 500k / 1.5M
+- **The rolling laptop book is still small.** `laptop_adaptive_v011.bin` is
+  2.37 MB (29,910 positions, 147,840 entries); `GMopenings.bin` is 12.83 MB
+  (801,899 entries, 754,337 keys). The next scale target is ~10 MB (~650k
+  entries, GMopenings-class). The Tier S/M/L targets (295k / 500k / 1.5M
   positions) and the deep-40/deep-50 cost envelopes assume server-class
   compute; see [`docs/DEEP_EXPANSION_V0_9_9.md`](docs/DEEP_EXPANSION_V0_9_9.md).
+- **Some tools are standalone.** `adaptive_depth.py` (adaptive-v2 depth
+  policy), the child-evaluation scripts (`seed_opening_candidates.py`,
+  `eval_children_single_pv.py`, `fetch_lichess_masters_cache.py`) and the
+  tablebase single-move fetch are not yet called by the `polywdl` CLI;
+  `plan-adaptive` implements adaptive-v1 width/depth. FEN 4/6-field
+  normalization is in `uci_records.py` and `run_stockfish_todo.py`; three older
+  scripts (`shard_checks.py`, `seed_opening_candidates.py`,
+  `eval_children_single_pv.py`) still append ` 0 1` themselves.
 - **Weights are model probabilities** under the SF19 WDL fit at the stored
   evaluation — not measured game results, and not a win/draw/loss verdict.
 - **No shards or contributors are published yet**; the compute grid is
