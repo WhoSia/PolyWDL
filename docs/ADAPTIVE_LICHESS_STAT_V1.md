@@ -284,8 +284,11 @@ why `w66` had only `c5`/`e5` after `1. e4` even before its top-2 cap. The
   `Nf6` first reaching the same board) shares one Polyglot key: the eval record
   of the transposed position is already cached in `eval_history.jsonl` and is
   never paid for twice.
-- **Scope** — this evaluation backend is not part of v0.11. The planner,
-  the ledger and the child-key sharing it needs are in place; see NEXT_TASK.
+- **Scope** — the planner, the ledger and the child-key sharing were Q522;
+  the standalone child-evaluation scripts are now on `main`
+  (`scripts/seed_opening_candidates.py`, `scripts/eval_children_single_pv.py`,
+  `scripts/check_opening_coverage.py`, `docs/CHESSBASE_CHILD_EVAL_DESIGN.md`).
+  The CLI does not call them yet; see NEXT_TASK.
 
 An optional practical blend (`w(m|s) ∝ SF_WDL(m|s) * (P_lichess(m|s) + eps)^alpha`,
 with the blunder guard `Δcp <= cp_guard` kept so the most popular trap never
@@ -374,17 +377,23 @@ polywdl build-book master_from_history.jsonl -o book.bin --profile adaptive --ma
 # 5) the hard gates: structure, reachability, then opening coverage
 python3 scripts/audit_book.py book.bin --strict
 python3 scripts/check_classical_coverage.py book.bin --evals master_from_history.jsonl
+python3 scripts/check_opening_coverage.py book.bin   # per-move classic checklist
 ```
 
-Step 5 is where the Najdorf `6. Bg5` and `1. e4` defences are checked. A book
-that does not pass it is not done, whatever its unit tests say.
+Step 5 runs two different checks: `check_classical_coverage.py` is the full-line
+gate over `fixtures/classical_lines.tsv` (Najdorf `6. Bg5`, `1. e4` defences);
+`check_opening_coverage.py` is the per-move checklist report (34 expected moves
++ transposition pairs). A book that does not pass the gate is not done,
+whatever its unit tests say.
 
 ## 9. NEXT_TASK (designed here, not yet built)
 
 - **Child-position evaluation backend** (`--child-eval`): for each candidate
   move of the candidate policy, queue the child FEN as its own single-PV task
   (or `go searchmoves <m>`) instead of one parent MultiPV pass; store results in
-  the same `eval_history.jsonl` so transpositions share one key.
+  the same `eval_history.jsonl` so transpositions share one key. Standalone
+  scripts exist on `main` (`seed_opening_candidates.py` + `eval_children_single_pv.py`);
+  wiring them into the CLI remains.
 - **Tablebase fetch for `exact` rows**: `polywdl tablebase-plan` reading
   `exact: true` rows and querying `tablebase.lichess.ovh/standard`, writing a
   single-move record (W/D/L + DTZ) for the book.
