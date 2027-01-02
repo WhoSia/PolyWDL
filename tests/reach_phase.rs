@@ -88,3 +88,26 @@ fn legacy_build_book_hash_is_unchanged() {
     assert_eq!(bytes.len(), 2080);
 }
 
+#[test]
+fn legacy_plan_doe_plan_and_summary_hashes_are_unchanged() {
+    let dir = temp_dir("legacy_plan");
+    let plan = dir.join("plan.jsonl");
+    let summary = dir.join("summary.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_polywdl"))
+        .args(["plan-doe", FIXTURE, "--max-tasks", "50", "-o"])
+        .arg(&plan)
+        .arg("--summary")
+        .arg(&summary)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("plan-doe: order=doe mode=doe"));
+    assert_eq!(sha256_hex(&fs::read(&plan).unwrap()), LEGACY_PLAN_SHA);
+    assert_eq!(sha256_hex(&fs::read(&summary).unwrap()), LEGACY_SUMMARY_SHA);
+}
+
