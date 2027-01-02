@@ -1,0 +1,13 @@
+{
+  "_provenance": "Schema-based fixture. Written from the documented Lichess Opening Explorer response shape (white/draws/black counts, moves[] with uci/san/white/draws/black, topGames). Not a recorded live response; verify on the first live run.",
+  "white": 1200000,
+  "draws": 500000,
+  "black": 800000,
+  "moves": [
+    {"uci": "e2e4", "san": "e4", "averageRating": 2520, "white": 520000, "draws": 210000, "black": 290000, "game": null},
+    {"uci": "d2d4", "san": "d4", "averageRating": 2530, "white": 480000, "draws": 210000, "black": 300000, "game": null},
+    {"uci": "g1f3", "san": "Nf3", "averageRating": 2510, "white": 120000, "draws": 60000, "black": 70000, "game": null},
+    {"uci": "h2h4", "san": "h4", "averageRating": 2300, "white": 3, "draws": 0, "black": 1, "game": null}
+  ],
+  "topGames": []
+}
