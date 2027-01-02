@@ -706,4 +706,3 @@ fn plan_lanes_routes_tunnel_tasks_to_the_endgame_lane() {
     assert_eq!(plan.endgame.len(), 4, "two anchors, two tasks each");
     assert_eq!(plan.tunnels_reached, 0);
 }
-
