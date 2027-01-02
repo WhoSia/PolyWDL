@@ -12,7 +12,7 @@ use polywdl::doe::config::{DoeConfig, Mode};
 use polywdl::doe::evalmap::load;
 use polywdl::doe::freq::FreqTable;
 use polywdl::reach::{plan_lanes, LaneConfig};
-use polywdl::reach_json::{plan_json, summary_json};
+use polywdl::reach_json::{plan_json, summary_json, tunnel_task_count};
 
 /// The parsed and validated `plan-lanes` arguments.
 pub struct LaneArgs {
@@ -155,7 +155,7 @@ pub fn cmd_plan_lanes(args: &[String]) -> Result<(), String> {
         plan.max_ply_seen,
         plan.anchors,
         plan.tunnels_reached,
-        plan.tunnels.iter().map(|t| t.tasks.len()).sum::<usize>(),
+        tunnel_task_count(&plan),
         a.cfg.max_ply,
         a.lc.endgame_pieces,
         a.lc.gap_scale,
