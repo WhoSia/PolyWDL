@@ -15,6 +15,7 @@
 //! * [`doe`] — v0.9 drop-out expansion planner (priority heap, DAG reach merge, tiers).
 //! * [`reach`] — v1.0 reach-phase lanes: log reach, sharpness, phases, endgame tunnel.
 
+pub mod adaptive;
 pub mod audit_check;
 pub mod audit_header;
 pub mod audit_sample;
