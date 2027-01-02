@@ -404,3 +404,40 @@ class ReachPhaseEndToEndTest(unittest.TestCase):
         for fen in promoted_fens:
             self.assertEqual(depths[fen], 16, "the deep promotion replaces the screen record")
 
+    def test_opening_and_endgame_lanes_use_their_multipv_at_the_deep_depth(self):
+        c1 = os.path.join(self.work, "cycle0001")
+        for lane, mpv in (("opening", 5), ("endgame", 2)):
+            wave = os.path.join(c1, f"wave_{lane}.jsonl")
+            self.assertTrue(os.path.exists(wave), lane)
+            with open(wave + ".engine.json") as f:
+                ident = json.load(f)["identity"]
+            self.assertEqual(ident["multipv"], [mpv], lane)
+            self.assertEqual(ident["depth"], [16], lane)
+
+    def test_master_backup_exists_and_holds_the_previous_master(self):
+        bak = self.master + ".bak"
+        self.assertTrue(os.path.exists(bak))
+        self.assertLess(af.count_lines(bak), af.count_lines(self.master))
+        self.assertGreater(af.count_lines(bak), self.seed_lines)
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith(".tmp")], [])
+
+    def test_the_build_waits_for_exit_and_the_final_book_is_fresh(self):
+        self.assertTrue(all(e["built"] is False for e in self.state["cycle_history"]))
+        self.assertTrue(os.path.exists(self.book))
+        self.assertGreater(os.path.getsize(self.book), 0)
+        self.assertEqual(self.state["evals_since_build"], 0)
+        self.assertEqual(self.state["last_build_evals"], af.count_lines(self.master))
+        audit = os.path.join(HERE, "audit_book.py")
+        done = subprocess.run([sys.executable, audit, self.book, "--strict"],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("final build:", self.proc.stdout)
+
+    def test_console_stays_small_and_plan_rows_are_captured_to_files(self):
+        lines = [l for l in self.proc.stdout.splitlines() if l.strip()]
+        self.assertLess(len(lines), 120)
+        self.assertTrue(any("alloc:" in l for l in lines))
+        self.assertTrue(any("promote:" in l for l in lines))
+        self.assertTrue(os.path.exists(os.path.join(self.work, "cycle0001", "lanes.json")))
+
+
