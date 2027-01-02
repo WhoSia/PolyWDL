@@ -200,6 +200,7 @@ the v0.2 two-pass streaming builder, its manifest and verification results.
 | v0.9.9 | worker profiles, laptop helper, deep-40/deep-50 expansion | [WORKER_PROFILES_V0_9_9.md](docs/WORKER_PROFILES_V0_9_9.md), [DEEP_EXPANSION_V0_9_9.md](docs/DEEP_EXPANSION_V0_9_9.md) |
 | v1.0 | `plan-doe --mode freq-novelty` (frequency + novelty frontier) | [FREQ_NOVELTY_V1_0.md](docs/FREQ_NOVELTY_V1_0.md) |
 | v1.0 | `plan-lanes`: reach-phase lanes (log reach, sharpness, phases, endgame tunnel) and `auto_frontier.py --policy reach-phase` | [REACH_PHASE_V1_0.md](docs/REACH_PHASE_V1_0.md) |
+| v0.10.0 | release milestone (version `0.10.0`, source/tooling only — no `.bin` asset change): reach-phase lanes, runner retry, tunnel dedupe, WAVE 100 / 150+ roadmap | [CHANGELOG.md](CHANGELOG.md) |
 
 Per-version history and measurements are in [CHANGELOG.md](CHANGELOG.md),
 [DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md),
@@ -251,6 +252,29 @@ python3 scripts/auto_frontier.py --policy reach-phase --master master.jsonl \
   evaluation — not measured game results, and not a win/draw/loss verdict.
 - **No shards or contributors are published yet**; the compute grid is
   opt-in tooling only (`docs/CONTRIBUTING_COMPUTE.md`).
+
+## Roadmap: WAVE 100 / 150+
+
+`v0.10.0` is a source and tooling milestone (Cargo version `0.10.0`): it
+ships the reach-phase three-lane planner, engine restart/retry and the
+Windows lock retry with tunnel dedupe, but attaches no `.bin`. The rolling
+laptop book stays on
+[`laptop-deep50-latest`](https://github.com/WhoSia/PolyWDL/releases/tag/laptop-deep50-latest)
+and the server snapshot on
+[`server-deep50-w66-20270102`](https://github.com/WhoSia/PolyWDL/releases/tag/server-deep50-w66-20270102);
+a newer laptop `.bin` is uploaded there separately.
+
+The `reach-phase` lane budget moves in two stages:
+
+| Stage | Opening | Middlegame | Endgame tunnel | Tunnel depth |
+|---|---:|---:|---:|---|
+| ~WAVE 100 (current default) | 60 % | 25 % | 15 % | `endgame_pieces 12`, `endgame_max_ply 120` |
+| WAVE 150+ | 40 % | 35 % | 25 % | deeper tunnel past the current limits |
+
+At WAVE 150+ the opening share drops to 40 % and the budget moves to the core
+middlegame (35 %) and the endgame tunnel (25 %), with the tunnel descending
+deeper than the current `endgame_pieces` / `endgame_max_ply` limits so blocked
+positions past the DAG `max_ply` cap keep getting evaluated.
 
 ## Repository layout
 
