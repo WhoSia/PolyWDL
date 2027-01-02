@@ -546,6 +546,7 @@ pub struct LanePlan {
     pub endgame: Vec<LaneTask>,
     pub tunnels: Vec<Tunnel>,
     pub phase_counts: PhaseCounts,
+    /// Lightest material among DAG nodes and tunnel tasks.
     pub min_pieces: u32,
     pub max_ply_seen: u32,
     pub nodes: usize,
@@ -671,10 +672,16 @@ fn tunnels_from_anchors(
         min_depth: lc.tunnel_min_depth,
     };
     let (mut tunnels, mut tasks, mut reached) = (Vec::new(), Vec::new(), 0usize);
+    // Anchors share paths, so their tunnels often block on the same position:
+    // emit each blocked position once, so every endgame task is a real one.
+    let mut seen: HashSet<u64> = HashSet::new();
     for &(key, ply, anchor_lr) in &anchors {
         let Some(fen) = dag.fen(key) else { continue };
         let tunnel = tunnel_from(map, weight, key, fen, ply, anchor_lr, &tcfg);
         for t in &tunnel.tasks {
+            if !seen.insert(t.key) {
+                continue;
+            }
             tasks.push(LaneTask {
                 key: t.key,
                 fen: t.fen.clone(),
@@ -724,6 +731,12 @@ pub fn plan_lanes(
         frontier_lanes(map, &dag, &report, &log_r, &cfg.weight, lc);
     let (tunnels, tunnel_tasks, tunnels_reached, anchors) =
         tunnels_from_anchors(map, &dag, &log_r, &cfg.weight, lc);
+    // `min_pieces` also follows the tunnel frontier, which lies past the
+    // DAG's ply cap and would otherwise leave it stuck at the DAG minimum.
+    let min_pieces = tunnel_tasks
+        .iter()
+        .map(|t| t.pieces)
+        .fold(min_pieces, u32::min);
     let mut endgame = tunnel_tasks;
     endgame.extend(endgame_front);
     opening.truncate(lc.max_tasks);
