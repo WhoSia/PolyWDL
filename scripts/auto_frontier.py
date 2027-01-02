@@ -411,6 +411,32 @@ def final_build(args, cfg, state, log, reason):
     return True
 
 
+def run_legacy_cycle(args, cfg, state, cycle, wdir, log):
+    """One legacy cycle (v0.9.8 behaviour); (evaluated, new) or None if empty."""
+    run(plan_argv(args.bin, args.master, args.freq, wdir, cfg), log,
+        os.path.join(wdir, "plan.jsonl"))
+    brief = brief_plan(os.path.join(wdir, "plan.summary.json"))
+    if brief:
+        log(brief)
+    n_tasks = count_lines(os.path.join(wdir, "tasks.jsonl"))
+    if n_tasks == 0:
+        return None
+    todo = os.path.join(wdir, "todo.jsonl")
+    run([sys.executable, os.path.join(HERE, "frontier_todo.py"),
+         os.path.join(wdir, "tasks.jsonl"), "-o", todo,
+         "--multipv", str(args.multipv), "--min-depth", str(args.depth),
+         "--limit", str(state["limit"])], log)
+    wave = os.path.join(wdir, "wave.jsonl")
+    evaluated = eval_wave(todo, wave, args.stockfish, args.depth, args.threads,
+                          args.hash, log)
+    before = count_lines(args.master)
+    merged = os.path.join(wdir, "master.next.jsonl")
+    run([args.bin, "merge-evals", "-o", merged, args.master, wave], log)
+    replace_with_backup(args.master, merged)
+    new_positions = count_lines(args.master) - before
+    return evaluated, new_positions
+
+
 
 
 def main(argv=None):
