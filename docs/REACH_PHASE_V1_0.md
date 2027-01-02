@@ -166,3 +166,31 @@ Opening and tunnel tasks are few and high value, so they go straight to the
 deep depth. `--screen-depth 0` is the single depth mode: every lane at
 `--deep-depth`, no promotion.
 
+### Safety and cost
+
+- **`master.bak`** — before `master` is replaced, the current master is
+  copied to `master.bak` (one rolling backup). A staged merge shorter than the
+  master is refused (a merge only adds or replaces records), and the backup
+  is restored if the replace fails.
+- **Build policy** — `--build-every-new` (default 200 new positions) and
+  `--build-every-cycles` (default 5) avoid a full `build-book` every cycle.
+  When the loop stops (stop file, cycle cap, evaluation budget, empty
+  frontier) a dirty master is always built: the final `.bin` is never stale.
+- **Quiet console** — plan/build stdout is captured per cycle
+  (`cycleNNNN/plan.stdout`, `build.log`); only the last line is printed.
+
+### `state.json`
+
+Alongside `cycles`, `total_evals` and `limit`:
+
+| Key | Meaning |
+|---|---|
+| `phase_counts` | DAG nodes by phase of the last plan |
+| `min_pieces`, `max_ply_seen` | material / depth bounds seen by the last plan |
+| `lane_allocs`, `lane_counts` | tasks granted per lane / available per lane |
+| `tunnels` | anchors, reached, tasks of the last plan |
+| `promoted`, `promoted_last` | cumulative / last-cycle promoted middlegame tasks |
+| `last_build_evals` | master positions at the last `build-book` |
+| `evals_since_build`, `cycles_since_build` | build counters |
+| `cycle_history` | last 20 cycle summaries (alloc, evaluated, new, promoted, built, phases) |
+
