@@ -250,6 +250,53 @@ def lane_depths(lane, screen_depth, deep_depth):
     return deep_depth, None
 
 
+def build_due(evals_since_build, cycles_since_build, build_every_new, build_every_cycles):
+    """Whether to rebuild the book after this cycle (exit always forces one).
+
+    Both thresholds 0 means rebuild every cycle (the legacy behaviour). With a
+    threshold set, a build happens when it is reached.
+    """
+    if build_every_new <= 0 and build_every_cycles <= 0:
+        return True
+    if build_every_new > 0 and evals_since_build >= build_every_new:
+        return True
+    if build_every_cycles > 0 and cycles_since_build >= build_every_cycles:
+        return True
+    return False
+
+
+def rotate_backup(master):
+    """Keep one rolling `master.bak` copy of the master before it is replaced."""
+    if not os.path.exists(master):
+        return None
+    bak = master + ".bak"
+    tmp = bak + ".tmp"
+    shutil.copy2(master, tmp)
+    os.replace(tmp, bak)
+    return bak
+
+
+def replace_with_backup(master, staged):
+    """Back up `master`, then move `staged` over it; restore from .bak on failure.
+
+    `staged` must hold at least as many rows as the current master: a merge
+    only adds or replaces records, so a shorter file means a broken merge.
+    """
+    before = count_lines(master)
+    if count_lines(staged) < before:
+        raise RuntimeError(
+            f"refusing to replace {master}: {count_lines(staged)} rows < {before} rows"
+        )
+    bak = rotate_backup(master)
+    try:
+        os.replace(staged, master)
+    except OSError:
+        if bak:
+            shutil.copy2(bak, master)
+        raise
+    return bak
+
+
 
 
 def main(argv=None):
