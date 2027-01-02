@@ -56,6 +56,7 @@ pub mod shard_select;
 pub mod shard_source;
 pub mod shard_tasks;
 pub mod sidecar;
+pub mod tb7_override;
 pub mod wdl;
 pub mod weighting;
 pub mod zobrist;
