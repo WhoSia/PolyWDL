@@ -90,3 +90,55 @@ class Fixture(unittest.TestCase):
                          "claimed_at": stamp.isoformat(timespec="seconds")})
 
 
+class ClaimTest(Fixture):
+    def test_one_holder_per_shard(self):
+        self.assertEqual(self.cli("claim", "--handle", "alice", "--shard", "s0001"), (0, "s0001\n"))
+        self.assertEqual(self.cli("claim", "--handle", "bob", "--shard", "s0001")[0], 3)
+
+    def test_same_handle_resumes_its_lease(self):
+        self.cli("claim", "--handle", "alice", "--shard", "s0001")
+        self.assertEqual(self.cli("claim", "--handle", "alice"), (0, "s0001\n"))
+        self.assertEqual(len(os.listdir(os.path.join(self.root, "grid", "claims"))), 1)
+
+    def test_second_lease_for_same_handle_is_refused(self):
+        self.cli("claim", "--handle", "alice", "--shard", "s0001")
+        with self.assertRaises(SystemExit):
+            self.cli("claim", "--handle", "alice", "--shard", "s0002")
+
+    def test_expired_claim_reopens_the_shard(self):
+        self.write_claim("s0001", "bob", grid.now() - datetime.timedelta(hours=25))
+        self.assertEqual(self.cli("claim", "--handle", "alice", "--shard", "s0001"), (0, "s0001\n"))
+
+    def test_submitted_shard_is_not_open(self):
+        self.write_json("grid/submissions/s0001.tester.jsonl", {})
+        self.assertEqual(self.cli("claim", "--handle", "alice", "--shard", "s0001")[0], 3)
+        self.assertEqual(self.cli("claim", "--handle", "alice"), (0, "s0002\n"))
+
+    def test_banned_handle_cannot_take_the_shard(self):
+        self.write_json("grid/failed/s0001.alice.json", {"shard_id": "s0001"})
+        self.assertEqual(self.cli("claim", "--handle", "alice", "--shard", "s0001")[0], 3)
+        self.assertEqual(self.cli("claim", "--handle", "bob", "--shard", "s0001"), (0, "s0001\n"))
+
+    def test_bad_handle_and_unknown_shard_are_refused(self):
+        with self.assertRaises(SystemExit):
+            self.cli("claim", "--handle", "bad/name")
+        with self.assertRaises(SystemExit):
+            self.cli("todo", "--shard", "s9999", "-o", os.path.join(self.base, "t.jsonl"))
+
+    def test_list_reports_states(self):
+        self.cli("claim", "--handle", "alice", "--shard", "s0001")
+        rows = json.loads(self.cli("list", "--json")[1])
+        self.assertEqual({r["shard_id"]: r["state"] for r in rows},
+                         {"s0001": "claimed", "s0002": "open"})
+
+    def test_todo_rows_carry_manifest_params(self):
+        out = os.path.join(self.base, "todo.jsonl")
+        self.assertEqual(self.cli("todo", "--shard", "s0002", "-o", out)[0], 0)
+        rows = grid.read_jsonl(out)
+        self.assertEqual(len(rows), 5)
+        self.assertEqual({(r["multipv"], r["min_depth"]) for r in rows}, {(2, 4)})
+        self.assertEqual(set(rows[0]), {"key", "fen", "ply", "multipv", "min_depth"})
+
+
+if __name__ == "__main__":
+    unittest.main()
