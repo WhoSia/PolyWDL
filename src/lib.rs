@@ -28,6 +28,7 @@ pub mod coverage;
 pub mod doe;
 pub mod eval;
 pub mod fen;
+pub mod history;
 pub mod json;
 pub mod json_fields;
 pub mod movegen;
