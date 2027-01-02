@@ -172,3 +172,70 @@ def draw(seed, sid, commitment, rows):
             order = sorted(group, key=lambda row: sha_bytes(f"{seed}:{sid}:{commitment}:{row['key']}".encode()))
             picked += order[:k]
     return picked, counts
+
+
+def recheck(engine_path, meta, picked, found, params):
+    """Re-evaluate the drawn positions with the maintainer's engine; returns mismatching keys."""
+    if not os.path.isfile(engine_path):
+        raise Inconclusive(f"engine not found: {engine_path}")
+    if grid.sha256_file(engine_path) != meta["engine"]["sha256"]:
+        raise Inconclusive("the engine binary is not the one the submission names")
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci([engine_path])
+    except (OSError, chess.engine.EngineError) as err:
+        raise Inconclusive(f"engine did not start: {err}")
+    wrong = []
+    try:
+        options = {"Threads": 1, "Hash": meta["engine"]["hash_mb"]}
+        engine.configure({k: v for k, v in options.items() if k in engine.options})
+        for row in picked:
+            task = {"key": row["key"], "fen": row["fen"], "multipv": params["multipv"],
+                    "min_depth": params["depth"]}
+            try:
+                got = uci_records.evaluate(engine, uci_records.board_for(task), task,
+                                           chess.engine.Limit(depth=params["depth"]))
+            except ValueError:
+                got = None
+            if got != found[row["key"]]:
+                wrong.append(row["key"])
+    except (chess.engine.EngineError, TimeoutError) as err:
+        raise Inconclusive(f"engine failed during the recheck: {err}")
+    finally:
+        engine.quit()
+    return wrong
+
+
+def write_new(path, data):
+    """Write a new JSON file; returns False, and changes nothing, if it already exists."""
+    if os.path.exists(path):
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "x", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+    return True
+
+
+def ban(root, sid, who, reason, sha, keys, everywhere):
+    """failed/ record; with everywhere, one per shard of the manifest (quarantine)."""
+    sids = [s["id"] for s in grid.read_json(grid.manifest_path(root))["shards"]] if everywhere else [sid]
+    at = grid.now().isoformat(timespec="seconds")
+    for target in sids:
+        data = {"shard_id": target, "contributor": who, "submission_sha256": sha,
+                "keys": list(keys) if target == sid else [], "reason": reason, "at": at}
+        write_new(os.path.join(root, "grid", "failed", f"{target}.{who}.json"), data)
+
+
+def receipt(root, path, ctx, seed, picked, counts, wrong):
+    meta, eng = ctx["meta"], ctx["meta"]["engine"]
+    spot = {"seed": seed, "epsilon": EPSILON_PCT / 100, "drawn": len(picked), "strata": counts,
+            "matched": len(picked) - len(wrong), "mismatched": len(wrong)}
+    data = {"schema": "polywdl.at_home_receipt.v1", "shard_id": meta["shard_id"],
+            "contributor": meta["contributor"], "submission": os.path.basename(path),
+            "sha256": sha_bytes(ctx["raw"]), "meta_sha256": grid.sha256_file(ctx["meta_path"]),
+            "records": len(ctx["found"]), "manifest_sha256": meta["manifest_sha256"],
+            "engine_sha256": eng["sha256"], "engine_name": eng["name"],
+            "engine_version": eng["version"], "depth": eng["depth"], "multipv": eng["multipv"],
+            "spot_check": spot, "strict_engine": True,
+            "verified_at": grid.now().isoformat(timespec="seconds")}
+    return write_new(os.path.join(root, "grid", "verified", meta["shard_id"] + ".json"), data)
