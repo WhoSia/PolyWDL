@@ -85,6 +85,12 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
             "--freq" => freq_path = Some(crate::next_arg(args, &mut i)?.to_string()),
             "--alpha" => cfg.freq_alpha = crate::parse_opt(args, &mut i, "--alpha")?,
             "--lambda" => cfg.novelty_lambda = crate::parse_opt(args, &mut i, "--lambda")?,
+            "--endgame-pieces" => {
+                cfg.endgame_pieces = crate::parse_opt(args, &mut i, "--endgame-pieces")?
+            }
+            "--endgame-boost" => {
+                cfg.endgame_boost = crate::parse_opt(args, &mut i, "--endgame-boost")?
+            }
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown argument '{other}'"))
             }

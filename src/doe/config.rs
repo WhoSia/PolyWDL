@@ -86,6 +86,8 @@ pub struct NodeSignal {
     pub branch: bool,
     /// Max over incoming edges of `|q(m|p) - h(m|p)|` (book vs human share).
     pub mismatch: f64,
+    /// Pieces on the board of the node's FEN (kings included); 0 = unknown.
+    pub pieces: u32,
 }
 
 /// Settings of one `plan-doe` run. `Default` is the v0.2 production weighting
@@ -112,6 +114,10 @@ pub struct DoeConfig {
     pub freq_alpha: f64,
     /// Novelty bonus weight: `N = 1 + lambda * (branch + mismatch + unexplored) / 3`.
     pub novelty_lambda: f64,
+    /// Endgame boost: positions with at most this many pieces get `endgame_boost`
+    /// times the priority (0 = off, the default).
+    pub endgame_pieces: u32,
+    pub endgame_boost: f64,
 }
 
 impl Default for DoeConfig {
@@ -130,6 +136,8 @@ impl Default for DoeConfig {
             mode: Mode::Doe,
             freq_alpha: 0.5,
             novelty_lambda: 1.0,
+            endgame_pieces: 0,
+            endgame_boost: 1.0,
         }
     }
 }
@@ -168,6 +176,18 @@ impl DoeConfig {
         }
         if !(0.0..=1.0).contains(&self.freq_alpha) {
             return Err(format!("alpha must be in [0, 1] (got {})", self.freq_alpha));
+        }
+        if self.endgame_pieces > 32 {
+            return Err(format!(
+                "endgame-pieces must be 0..=32 (got {})",
+                self.endgame_pieces
+            ));
+        }
+        if self.endgame_boost <= 0.0 || !self.endgame_boost.is_finite() {
+            return Err(format!(
+                "endgame-boost must be > 0 and finite (got {})",
+                self.endgame_boost
+            ));
         }
         if self.novelty_lambda < 0.0 || !self.novelty_lambda.is_finite() {
             return Err(format!(
@@ -209,8 +229,29 @@ impl DoeConfig {
     /// freq-novelty factors. Both factors are 1.0 in the default `doe` mode,
     /// so its score is the v0.9 priority unchanged.
     pub fn score(&self, r_dag: f64, ply: u32, s: &NodeSignal) -> f64 {
-        self.priority(r_dag, ply) * self.freq_factor(s) * self.novelty_factor(s)
+        self.priority(r_dag, ply)
+            * self.freq_factor(s)
+            * self.novelty_factor(s)
+            * self.endgame_factor(s)
     }
+
+    /// `endgame_boost` for positions with `1..=endgame_pieces` pieces, else 1.
+    pub fn endgame_factor(&self, s: &NodeSignal) -> f64 {
+        if self.endgame_pieces > 0 && s.pieces > 0 && s.pieces <= self.endgame_pieces {
+            self.endgame_boost
+        } else {
+            1.0
+        }
+    }
+}
+
+/// Pieces on the board in a FEN's placement field (kings included).
+pub fn piece_count(fen: &str) -> u32 {
+    let placement = fen.split_whitespace().next().unwrap_or("");
+    placement
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .count() as u32
 }
 
 #[cfg(test)]
@@ -342,6 +383,56 @@ mod tests {
     }
 
     #[test]
+    fn piece_count_counts_the_placement_field_including_kings() {
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        assert_eq!(piece_count(start), 32);
+        // K+R vs K+R+P style endgame: 2 kings + 2 rooks + 1 pawn = 5 pieces.
+        assert_eq!(piece_count("4k3/8/8/8/8/8/4P3/R3K2r w - - 0 1"), 5);
+        assert_eq!(piece_count(""), 0);
+    }
+
+    #[test]
+    fn endgame_boost_applies_only_to_known_positions_at_or_below_the_threshold() {
+        let cfg = DoeConfig {
+            endgame_pieces: 7,
+            endgame_boost: 3.0,
+            ..DoeConfig::default()
+        };
+        let at = |pieces| NodeSignal {
+            pieces,
+            ..NodeSignal::default()
+        };
+        assert_eq!(cfg.endgame_factor(&at(7)), 3.0);
+        assert_eq!(cfg.endgame_factor(&at(2)), 3.0);
+        assert_eq!(cfg.endgame_factor(&at(8)), 1.0);
+        assert_eq!(
+            cfg.endgame_factor(&at(0)),
+            1.0,
+            "unknown FEN is not boosted"
+        );
+        // Off (the default): the score is exactly the v0.9 priority.
+        let off = DoeConfig::default();
+        assert_eq!(off.endgame_factor(&at(2)), 1.0);
+        assert_eq!(cfg.score(0.4, 3, &at(5)), 3.0 * cfg.priority(0.4, 3));
+        assert_eq!(off.score(0.4, 3, &at(5)), off.priority(0.4, 3));
+    }
+
+    #[test]
+    fn endgame_options_are_validated() {
+        let bad_boost = DoeConfig {
+            endgame_boost: 0.0,
+            ..DoeConfig::default()
+        };
+        assert!(bad_boost.validate().is_err());
+        let too_many = DoeConfig {
+            endgame_pieces: 33,
+            ..DoeConfig::default()
+        };
+        assert!(too_many.validate().is_err());
+        assert!(DoeConfig::default().validate().is_ok());
+    }
+
+    #[test]
     fn doe_mode_score_is_the_plain_priority() {
         let cfg = DoeConfig::default();
         let s = NodeSignal {
@@ -350,6 +441,7 @@ mod tests {
             pop: 1.0,
             branch: true,
             mismatch: 0.9,
+            pieces: 0,
         };
         assert_eq!(cfg.freq_factor(&s), 1.0);
         assert_eq!(cfg.novelty_factor(&s), 1.0);
@@ -374,6 +466,7 @@ mod tests {
             pop: 1.0,
             branch: true,
             mismatch: 0.6,
+            pieces: 0,
         };
         let cold = NodeSignal {
             freq_loaded: true,

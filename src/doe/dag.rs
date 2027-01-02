@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::doe::config::{DoeConfig, NodeSignal};
+use crate::doe::config::{piece_count, DoeConfig, NodeSignal};
 use crate::doe::freq::FreqTable;
 use crate::doe::heap::{DoeHeap, FrontierItem};
 
@@ -57,6 +57,8 @@ pub struct DagNode {
     pub branch: bool,
     /// Max `|q(m|p) - h(m|p)|` over the incoming edges of the node.
     pub mismatch: f64,
+    /// Pieces of the node's FEN (0 when no FEN was recorded).
+    pub pieces: u32,
 }
 
 /// Reach-merge and transposition counters of one run.
@@ -101,6 +103,7 @@ impl ReachDag {
             pop: node.pop,
             branch: node.branch,
             mismatch: node.mismatch,
+            pieces: node.pieces,
         };
         FrontierItem {
             priority: cfg.score(node.r, node.ply, &signal),
@@ -124,6 +127,7 @@ impl ReachDag {
             pop: self.freq.popularity(key),
             branch: self.branches.contains(&key),
             mismatch: 0.0,
+            pieces: self.fens.get(&key).map_or(0, |f| piece_count(f)),
         };
         let item = Self::snapshot(&node, cfg, !self.freq.is_empty());
         self.nodes.insert(key, node);
@@ -204,6 +208,7 @@ impl ReachDag {
                     pop: self.freq.popularity(child_key),
                     branch: self.branches.contains(&child_key),
                     mismatch,
+                    pieces: self.fens.get(&child_key).map_or(0, |f| piece_count(f)),
                 };
                 heap.push(Self::snapshot(&node, cfg, !self.freq.is_empty()));
                 self.nodes.insert(child_key, node);
@@ -261,6 +266,31 @@ mod tests {
 
     fn edge(mv: u16, key: u64, q: f64) -> ChildEdge {
         ChildEdge { mv, key, q }
+    }
+
+    #[test]
+    fn a_child_node_carries_its_piece_count_into_the_endgame_boost() {
+        let fen = "4k3/8/8/8/8/8/4P3/R3K2r w - - 0 1"; // 5 pieces
+        let key = crate::zobrist::hash_fen_str(fen).unwrap();
+        let boosted = DoeConfig {
+            endgame_pieces: 7,
+            endgame_boost: 3.0,
+            ..DoeConfig::default()
+        };
+        let mut dag = ReachDag::new();
+        dag.set_fen(key, fen.to_string());
+        let mut heap = DoeHeap::new();
+        dag.add_edge(key, 3, 0.1, 0.0, &mut heap, &boosted);
+        assert_eq!(dag.nodes[&key].pieces, 5);
+        let item = heap.pop().unwrap();
+        assert!((item.priority - 3.0 * boosted.priority(0.1, 3)).abs() < 1e-12);
+
+        // A position without a recorded FEN keeps 0 pieces and is not boosted.
+        let mut plain = ReachDag::new();
+        let mut heap = DoeHeap::new();
+        plain.add_edge(key, 3, 0.1, 0.0, &mut heap, &boosted);
+        assert_eq!(plain.nodes[&key].pieces, 0);
+        assert!((heap.pop().unwrap().priority - boosted.priority(0.1, 3)).abs() < 1e-12);
     }
 
     #[test]

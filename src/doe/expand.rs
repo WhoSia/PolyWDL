@@ -123,8 +123,8 @@ pub fn expand_with(
         dag.branches = branch_keys(map, &cfg.weight);
     }
     let mut heap = DoeHeap::new();
-    heap.push(dag.insert_root(START_POSITION_KEY, cfg));
     dag.set_fen(START_POSITION_KEY, Position::start().to_fen_fields());
+    heap.push(dag.insert_root(START_POSITION_KEY, cfg));
     let mut steps: Vec<PlanStep> = Vec::new();
     let mut evaluated = 0usize;
     let mut entries_emitted = 0usize;
