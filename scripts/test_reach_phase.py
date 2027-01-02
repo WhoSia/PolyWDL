@@ -230,3 +230,37 @@ class BuildPolicyTest(unittest.TestCase):
             self.assertEqual(open(master + ".bak").read(), "a\nb\n")
 
 
+class StateResumeTest(unittest.TestCase):
+    def test_ensure_state_fills_the_reach_keys_of_an_old_state(self):
+        old = {"cycles": 2, "total_evals": 80, "limit": 50}
+        state = af.ensure_state(dict(old))
+        self.assertEqual((state["cycles"], state["total_evals"], state["limit"]), (2, 80, 50))
+        for key in ("phase_counts", "lane_allocs", "promoted", "last_build_evals",
+                    "evals_since_build", "cycles_since_build", "cycle_history"):
+            self.assertIn(key, state)
+        self.assertEqual(state["phase_counts"], {})
+        self.assertEqual(state["cycle_history"], [])
+
+    def test_record_cycle_keeps_only_the_recent_history(self):
+        state = af.ensure_state({})
+        for i in range(25):
+            entry = af.record_cycle(state, {"cycle": i})
+            self.assertIs(entry, state["cycle_history"][-1])
+        self.assertEqual(len(state["cycle_history"]), af.CYCLE_HISTORY)
+        self.assertEqual(state["cycle_history"][0]["cycle"], 5)
+        self.assertEqual(state["cycle_history"][-1]["cycle"], 24)
+
+    def test_state_round_trip_keeps_the_new_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            state = af.ensure_state({"cycles": 1, "total_evals": 13, "limit": 20})
+            state["phase_counts"] = {"opening": 48, "middlegame": 25, "endgame": 21}
+            state["lane_allocs"] = {"opening": 7, "middlegame": 3, "endgame": 2}
+            state["promoted"] = 1
+            state["last_build_evals"] = 103
+            state["cycle_history"] = [{"cycle": 1}]
+            af.save_state(path, state)
+            self.assertEqual(af.load_state(path), state)
+            self.assertEqual(af.ensure_state(af.load_state(path))["cycles"], 1)
+
+
