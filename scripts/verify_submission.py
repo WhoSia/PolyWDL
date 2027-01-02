@@ -107,3 +107,68 @@ def static(root, path, sid, who):
     return {"raw": raw, "meta": meta, "meta_path": meta_path, "manifest": manifest,
             "sidecar": sidecar, "side_path": side_path, "commit": commit,
             "rows": grid.read_jsonl(task)}
+
+
+def engine_checks(ctx):
+    """Engine pin, threads, depth, multipv and the runner sidecar (spec section 6)."""
+    meta, side, manifest = ctx["meta"], ctx["sidecar"], ctx["manifest"]
+    pin, params, eng = manifest["engine"], manifest["params"], meta["engine"]
+    need((eng["name"], eng["version"]) == (pin["name"], pin["version"]), "engine name or version differs from the pin")
+    need(eng["sha256"] in grid.pins(pin), "engine binary is not pinned")
+    need(eng["threads"] == 1, "threads must be 1")
+    need(eng["depth"] >= params["depth"] and eng["multipv"] >= params["multipv"], "depth or multipv below the manifest")
+    need(1 <= eng["hash_mb"] <= 4096, "hash_mb outside 1..4096")
+    need(meta["engine_meta"]["sha256"] == grid.sha256_file(ctx["side_path"]), "engine sidecar hash differs")
+    need(side.get("schema") == "polywdl.engine.v1", "sidecar schema")
+    ident = side["identity"]
+    need(f"sha256:{eng['sha256']}" in ident["command"], "sidecar does not name the engine binary")
+    need(ident["threads"] == 1 and ident["hash_mb"] == eng["hash_mb"], "sidecar threads or hash differ")
+    need(max(ident["depth"]) >= params["depth"] and max(ident["multipv"]) >= params["multipv"],
+         "sidecar depth or multipv below the manifest")
+    need("script_version" in ident and side["engine"]["name"] == pin["name"], "sidecar engine name")
+
+
+def records(raw, shard_rows, params):
+    """Each line is one of the shard's positions, with legal, distinct lines. Returns key -> record."""
+    tasks = {row["key"]: row for row in shard_rows}
+    found = {}
+    for line in raw.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        need(set(rec) == {"fen", "evals"} and len(rec["evals"]) == 1, "record shape")
+        block = rec["evals"][0]
+        board = uci_records.board_from_fen(rec["fen"])
+        key = format(chess.polyglot.zobrist_hash(board), "016x")
+        need(key in tasks and key not in found, f"key outside the shard or repeated: {key}")
+        need(tasks[key]["fen"] == rec["fen"], "record fen differs from the task")
+        uci_records.board_for(tasks[key])
+        need(block["depth"] >= params["depth"], "depth below the manifest")
+        need(len(block["pvs"]) == min(params["multipv"], board.legal_moves.count()), "wrong number of lines")
+        firsts = set()
+        for pv in block["pvs"]:
+            need(("cp" in pv) != ("mate" in pv), "a line needs exactly one of cp or mate")
+            moves = pv["line"].split()
+            need(moves and moves[0] not in firsts, "empty or repeated first move")
+            firsts.add(moves[0])
+            walk = board.copy(stack=False)
+            for uci in moves:
+                move = chess.Move.from_uci(uci)
+                need(move in walk.legal_moves, f"illegal move {uci} in a line")
+                walk.push(move)
+        found[key] = rec
+    need(set(found) == set(tasks), "keys differ from the shard: missing or extra positions")
+    return found
+
+
+def draw(seed, sid, commitment, rows):
+    """2 % per ply stratum, at least one per non-empty stratum, ordered by a seeded hash."""
+    picked, counts = [], []
+    for lo, hi in STRATA:
+        group = [row for row in rows if lo <= row["ply"] <= hi]
+        counts.append(len(group))
+        if group:
+            k = max(1, -(-EPSILON_PCT * len(group) // 100))
+            order = sorted(group, key=lambda row: sha_bytes(f"{seed}:{sid}:{commitment}:{row['key']}".encode()))
+            picked += order[:k]
+    return picked, counts
