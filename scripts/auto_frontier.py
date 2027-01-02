@@ -1,29 +1,50 @@
 #!/usr/bin/env python3
 """Self-driving frontier loop: plan -> evaluate -> merge -> build, repeated.
 
-One cycle:
-  1. plan-doe     freq-novelty frontier with the endgame ply rule
-  2. frontier_todo  tasks -> Stockfish todo (first `limit` tasks)
-  3. run_stockfish_todo  evaluate the todo into a wave file
-  4. merge-evals  master + wave -> master (deepest record per key)
-  5. build-book   master -> book (same ply rule as the planner)
+Two policies (`--policy`):
 
-The per-cycle `limit` adapts to yield: when a cycle adds many new positions
-per evaluation it grows, when it adds few it shrinks. Stops on a stop file,
-a cycle cap, an evaluation budget, or an empty frontier. State is kept in
-JSON so a restarted run resumes the cycle count.
+  legacy       the v0.9.8 loop: `plan-doe --mode freq-novelty` orders the
+               frontier under the endgame ply rule, the first N tasks are
+               evaluated at one depth, merged into the master and the book is
+               rebuilt every cycle.
+  reach-phase  the v1.0 three-lane loop: `plan-lanes` splits the frontier into
+               an opening lane (ply <= 24), a core middlegame lane (top reach
+               x sharpness) and an endgame tunnel lane (beam descent toward
+               <= 12 pieces). The cycle budget is split 60/25/15 and any
+               unused part is handed to lanes that still have tasks. Opening
+               and tunnel tasks go straight to the deep depth; middlegame
+               tasks are screened at `--screen-depth` and only the top
+               `--promote-ratio` are promoted to `--deep-depth` (successive
+               halving). The book is rebuilt only when enough new positions
+               arrived (`--build-every-new`, `--build-every-cycles`) or on
+               exit.
 
-Stdlib only. Policy helpers are pure so tests can exercise them directly.
+One cycle: plan, evaluate, merge-evals into the master (a rolling
+`master.bak` keeps the previous master), then apply the build policy. The
+per-cycle `limit` adapts to the yield of the last cycle. Stops on a stop
+file, a cycle cap, an evaluation budget, or an empty frontier. State is kept
+in JSON so a restarted run resumes the cycle count. Stdlib only; policy
+helpers are pure so tests can exercise them directly.
 """
 import argparse
 import json
+import math
 import os
+import shutil
 import subprocess
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+
+# Reach-phase lanes: budget share, evaluation MultiPV and the depth stage
+# ("deep" = straight to --deep-depth, "screen" = screen then promote).
+LANES = ("opening", "middlegame", "endgame")
+LANE_SHARES = {"opening": 0.60, "middlegame": 0.25, "endgame": 0.15}
+LANE_MULTIPV = {"opening": 5, "middlegame": 3, "endgame": 2}
+LANE_STAGE = {"opening": "deep", "middlegame": "screen", "endgame": "deep"}
+CYCLE_HISTORY = 20
 
 
 def plan_argv(bin_, master, freq, work, cfg):
@@ -49,6 +70,26 @@ def build_argv(bin_, master, book, cfg):
         "--endgame-pieces", str(cfg["endgame_pieces"]),
         "--endgame-max-ply", str(cfg["endgame_max_ply"]),
         "--multipv", str(cfg["multipv"]),
+    ]
+
+
+def lanes_argv(bin_, master, work, cfg):
+    """argv for plan-lanes (reach-phase): the same ply rule as build_argv."""
+    return [
+        bin_, "plan-lanes", master,
+        "--out", os.path.join(work, "lanes.json"),
+        "--summary", os.path.join(work, "plan.summary.json"),
+        "--mode", "freq-novelty", "--freq", cfg["freq"],
+        "--max-ply", str(cfg["max_ply"]),
+        "--endgame-pieces", str(cfg["endgame_pieces"]),
+        "--endgame-max-ply", str(cfg["endgame_max_ply"]),
+        "--endgame-boost", str(cfg["endgame_boost"]),
+        "--multipv", "5",
+        "--gap-scale", str(cfg["gap_scale"]),
+        "--tunnel-anchors", str(cfg["tunnel_anchors"]),
+        "--tunnel-beam", str(cfg["tunnel_beam"]),
+        "--tunnel-min-depth", str(cfg["tunnel_min_depth"]),
+        "--max-tasks", str(cfg["plan_max_tasks"]),
     ]
 
 
@@ -87,11 +128,6 @@ def count_lines(path):
         return sum(1 for line in f if line.strip())
 
 
-def run(argv, log):
-    log(" ".join(argv))
-    subprocess.run(argv, check=True)
-
-
 def load_state(path):
     if os.path.exists(path):
         with open(path) as f:
@@ -104,6 +140,8 @@ def save_state(path, state):
     with open(tmp, "w") as f:
         json.dump(state, f, indent=2)
     os.replace(tmp, path)
+
+
 
 
 def main(argv=None):
