@@ -38,7 +38,7 @@
       "recommended_build": {
         "note": "build-book profile `adaptive`: no top-k cap and no blunder cut; every evaluated line is kept and only its WDL sigmoid weight (quantized to u16, minimum 1) compresses it",
         "profile": "adaptive",
-        "tau": 1.0,
+        "tau": 5.0,
         "cutoff_delta_u": 100.0,
         "cutoff_delta_cp": 10000,
         "top_k": null,

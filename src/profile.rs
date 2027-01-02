@@ -108,8 +108,8 @@ pub const PROFILES: [BookProfile; 8] = [
     },
     BookProfile {
         name: "adaptive",
-        description: "Adaptive full-sigmoid (recommended): no top-k cap, every PV line of each record kept (delta-u 100, delta-cp 10000, multipv 0 = all lines), max_ply 50",
-        tau: 1.0,
+        description: "Adaptive full-sigmoid (recommended): no top-k cap, every PV line of each record kept (delta-u 100, delta-cp 10000, multipv 0 = all lines), max_ply 50, tau 5.0 (SF19 measurement, docs/WDL_TAU_ADAPTIVE.md)",
+        tau: 5.0,
         cutoff_delta_u: 100.0,
         cutoff_delta_cp: 10_000,
         beta: 0.0,
@@ -248,6 +248,12 @@ mod tests {
         // delta-u 100 = the whole 0..100 WDL range, so no evaluated line is cut.
         assert!(a.cutoff_delta_u >= 100.0);
         assert!(a.cutoff_delta_cp >= 10_000);
+        // tau 5 is the measured SF19 adaptive temperature; the production default stays 1.0.
+        assert_eq!(
+            a.tau,
+            crate::wdl::engine_scale("sf19").unwrap().adaptive_tau
+        );
+        assert_eq!(BuildConfig::default().weight.tau, 1.0);
         let mut cfg = BuildConfig::default();
         a.apply(&mut cfg);
         assert!(cfg.validate().is_ok());
