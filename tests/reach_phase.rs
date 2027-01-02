@@ -16,6 +16,7 @@ use polywdl::reach::{
     log_reach, log_score, log_sum_exp, plan_lanes, sharpness, tunnel_from, wdl_gap_u, LaneConfig,
     Phase, PhaseCounts, TaskReason, TaskSource, TunnelConfig, OPENING_MAX_PLY,
 };
+use polywdl::reach_json::tunnel_task_count;
 use polywdl::weighting::{expected_score_u, Candidate, WeightConfig};
 use polywdl::zobrist::hash_fen_str;
 
@@ -703,6 +704,64 @@ fn plan_lanes_routes_tunnel_tasks_to_the_endgame_lane() {
     assert_eq!(first.source, TaskSource::Tunnel);
     assert!(first.anchor_key.is_some());
     assert_eq!(first.ply, 36);
-    assert_eq!(plan.endgame.len(), 4, "two anchors, two tasks each");
+    assert_eq!(
+        plan.endgame.len(),
+        2,
+        "the two anchors share two blocked positions"
+    );
+    assert!(
+        plan.tunnels.iter().all(|t| t.tasks.len() == 2),
+        "per-tunnel tasks stay"
+    );
     assert_eq!(plan.tunnels_reached, 0);
+}
+
+#[test]
+fn tunnel_tasks_are_deduped_across_anchors() {
+    let rows = line_rows();
+    // Eight anchors, beam 2: every anchor blocks on the same two positions.
+    let map = chain_map_range(&rows, 0, 35, true, 14);
+    let lc = LaneConfig {
+        tunnel_anchors: 8,
+        tunnel_beam: 2,
+        ..LaneConfig::default()
+    };
+    let plan = plan_lanes(&map, &doe_cfg(), &FreqTable::default(), &lc).unwrap();
+    assert_eq!(plan.tunnels.len(), 8);
+    assert!(plan.tunnels.iter().all(|t| t.tasks.len() == 2));
+    let keys: std::collections::HashSet<u64> = plan.endgame.iter().map(|t| t.key).collect();
+    assert_eq!(
+        plan.endgame.len(),
+        2,
+        "one endgame task per distinct blocked position"
+    );
+    assert_eq!(keys.len(), 2);
+    assert!(plan.endgame.iter().all(|t| t.source == TaskSource::Tunnel));
+    assert_eq!(
+        tunnel_task_count(&plan),
+        2,
+        "summary.tunnels.tasks is the distinct count"
+    );
+}
+
+#[test]
+fn min_pieces_follows_the_tunnel_frontier_past_the_ply_cap() {
+    let rows = line_rows();
+    let map = chain_map_range(&rows, 0, 35, true, 14);
+    let mut cfg = doe_cfg();
+    cfg.max_ply = 30; // the DAG stops at ply 30 (16+ pieces); the tunnel goes on
+    let lc = LaneConfig {
+        tunnel_anchors: 8,
+        tunnel_beam: 2,
+        ..LaneConfig::default()
+    };
+    let plan = plan_lanes(&map, &cfg, &FreqTable::default(), &lc).unwrap();
+    assert_eq!(plan.max_ply_seen, 30);
+    assert_eq!(plan.phase_counts.endgame, 0);
+    assert_eq!(plan.endgame.len(), 2);
+    assert!(plan.endgame.iter().all(|t| t.ply == 36 && t.pieces == 13));
+    assert_eq!(
+        plan.min_pieces, 13,
+        "tunnel tasks lower min_pieces past the DAG cap"
+    );
 }
