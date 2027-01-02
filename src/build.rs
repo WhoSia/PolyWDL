@@ -34,6 +34,7 @@ use crate::movegen::Position;
 use crate::polyglot::{Entry, ENTRY_SIZE};
 use crate::sha256::{sha256_hex, Sha256};
 use crate::sidecar::{SearchHonesty, SearchInfo};
+use crate::weighting::PlyRule;
 use crate::weighting::{
     assign_weights, Candidate, DropReason, WeightConfig, DEFAULT_MAX_PLY, DEFAULT_MULTIPV,
 };
@@ -102,6 +103,9 @@ pub struct BuildConfig {
     pub weight: WeightConfig,
     pub multipv: usize,
     pub max_ply: u32,
+    /// Positions with at most this many pieces may expand to `endgame_max_ply` (0 = off).
+    pub endgame_pieces: u32,
+    pub endgame_max_ply: u32,
     /// Reject records whose selected eval block is shallower than this.
     pub min_depth: i32,
     /// Reject records whose selected eval block used fewer knodes.
@@ -120,6 +124,8 @@ impl Default for BuildConfig {
             weight: WeightConfig::default(),
             multipv: DEFAULT_MULTIPV,
             max_ply: DEFAULT_MAX_PLY,
+            endgame_pieces: 0,
+            endgame_max_ply: 0,
             min_depth: 0,
             min_knodes: 0,
             min_material: 0,
@@ -130,6 +136,15 @@ impl Default for BuildConfig {
 }
 
 impl BuildConfig {
+    /// The ply limit rule for this configuration.
+    pub fn ply_rule(&self) -> PlyRule {
+        PlyRule {
+            max_ply: self.max_ply,
+            endgame_pieces: self.endgame_pieces,
+            endgame_max_ply: self.endgame_max_ply,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         self.weight.validate()?;
         if self.multipv == 0 {
@@ -330,6 +345,11 @@ fn ingest_line(
 /// Pass 2: breadth-first walk from the starting position over the kept book
 /// moves up to `max_ply` plies. Returns the sorted, reachable-only entries.
 pub fn prune_bfs(nodes: &HashMap<u64, Node>, max_ply: u32) -> PrunedBook {
+    prune_bfs_rule(nodes, &PlyRule::flat(max_ply))
+}
+
+/// [`prune_bfs`] with a per-position ply cap from `rule`.
+pub fn prune_bfs_rule(nodes: &HashMap<u64, Node>, rule: &PlyRule) -> PrunedBook {
     let start = Position::start();
     let start_key = start.zobrist();
     let mut visited: HashSet<u64> = HashSet::with_capacity(nodes.len().min(1 << 20));
@@ -343,7 +363,7 @@ pub fn prune_bfs(nodes: &HashMap<u64, Node>, max_ply: u32) -> PrunedBook {
     depth_hist.insert(0, 1);
 
     while let Some((pos, depth)) = queue.pop_front() {
-        if depth >= max_ply {
+        if depth >= rule.cap(pos.piece_count()) {
             continue;
         }
         let key = pos.zobrist();
@@ -417,7 +437,7 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
     let mut sha = Sha256::new();
     let (nodes, pass1) = accumulate(reader, cfg, &mut sha)?;
     let input_sha256 = sha.finalize_hex();
-    let pruned = prune_bfs(&nodes, cfg.max_ply);
+    let pruned = prune_bfs_rule(&nodes, &cfg.ply_rule());
     validate_entries(&pruned.entries).map_err(|e| e.to_string())?;
     let mut bytes: Vec<u8> = Vec::with_capacity(pruned.entries.len() * ENTRY_SIZE);
     write_book(&mut bytes, &pruned.entries).map_err(|e| e.to_string())?;

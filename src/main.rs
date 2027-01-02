@@ -521,6 +521,8 @@ fn parse_build_flag(
         "--top-k" => cfg.weight.top_k = Some(parse_opt(args, i, "--top-k")?),
         "--multipv" => cfg.multipv = parse_opt(args, i, "--multipv")?,
         "--max-ply" => cfg.max_ply = parse_opt(args, i, "--max-ply")?,
+        "--endgame-pieces" => cfg.endgame_pieces = parse_opt(args, i, "--endgame-pieces")?,
+        "--endgame-max-ply" => cfg.endgame_max_ply = parse_opt(args, i, "--endgame-max-ply")?,
         "--model" => cfg.weight.model = WdlModel::parse(next_arg(args, i)?)?,
         "--min-depth" => cfg.min_depth = parse_opt(args, i, "--min-depth")?,
         "--min-knodes" => cfg.min_knodes = parse_opt(args, i, "--min-knodes")?,
