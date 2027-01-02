@@ -86,7 +86,8 @@ def parse_args(argv):
     ap.add_argument("todo")
     ap.add_argument("-o", "--out", required=True, help="result JSONL (appended to)")
     ap.add_argument("--engine", nargs="+", default=["stockfish"], help="engine command")
-    ap.add_argument("--depth", type=int, help="search depth (default: each row's min_depth)")
+    ap.add_argument("--depth", type=int,
+                    help="search depth (default: each row's depth, else its min_depth)")
     ap.add_argument("--threads", type=int, default=1, help="1 keeps runs reproducible")
     ap.add_argument("--hash", type=int, default=128, help="hash size in MB")
     ap.add_argument("--limit", type=int, default=20, help="positions this run; 0 = all")
@@ -121,7 +122,7 @@ def main(argv=None):
             began = time.monotonic()
             with open(args.out, "a", encoding="utf-8", newline="\n") as out:
                 for row in batch:
-                    depth = max(args.depth or 0, row["min_depth"])
+                    depth = max(args.depth or 0, engine_meta.row_depth(row))
                     limit = chess.engine.Limit(depth=depth)
                     record, retry = None, 0
                     while True:

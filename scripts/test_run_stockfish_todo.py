@@ -103,6 +103,17 @@ class RunnerTest(unittest.TestCase):
             self.assertEqual(self.run_rows([row()], "crash"), 1)
         self.assertEqual(self.records(), [])
 
+    def test_a_row_depth_and_multipv_override_the_cli_default(self):
+        # plan-adaptive rows carry their own width and depth per position.
+        near = row()
+        near["depth"] = 16
+        near["multipv"] = 2
+        self.assertEqual(self.run_rows([near]), 0)
+        block = self.records()[0]["evals"][0]
+        self.assertEqual((block["depth"], len(block["pvs"])), (16, 2))
+        # Without a depth field the row keeps its min_depth (legacy behaviour),
+        # which the other tests of this class already pin at depth 14.
+
     def test_forced_move_needs_only_one_line(self):
         only = row("k7/8/8/8/8/8/1r6/K7 w - - 0 1")
         self.assertEqual(self.run_rows([only]), 0)
