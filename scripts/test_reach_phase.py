@@ -72,3 +72,51 @@ def records_by_fen(path):
     return out
 
 
+class AllocateBudgetTest(unittest.TestCase):
+    def test_splits_60_25_15_when_every_lane_has_tasks(self):
+        alloc = af.allocate_budget(40, {"opening": 100, "middlegame": 100, "endgame": 100})
+        self.assertEqual(alloc, {"opening": 24, "middlegame": 10, "endgame": 6})
+
+    def test_an_empty_lane_hands_its_budget_to_the_others(self):
+        # middlegame empty: the remaining lanes split by their own shares 0.60:0.15
+        alloc = af.allocate_budget(40, {"opening": 100, "middlegame": 0, "endgame": 100})
+        self.assertEqual(alloc, {"opening": 32, "middlegame": 0, "endgame": 8})
+
+    def test_a_short_lane_overflows_to_the_lanes_that_still_have_tasks(self):
+        alloc = af.allocate_budget(40, {"opening": 2, "middlegame": 100, "endgame": 100})
+        self.assertEqual(alloc["opening"], 2)
+        self.assertEqual(sum(alloc.values()), 40)
+        self.assertGreater(alloc["middlegame"], 10)
+        self.assertGreater(alloc["endgame"], 6)
+
+    def test_no_budget_is_wasted_while_any_task_remains(self):
+        for budget in (1, 2, 3, 7, 12, 40, 133):
+            for avail in (
+                {"opening": 5, "middlegame": 5, "endgame": 5},
+                {"opening": 1, "middlegame": 0, "endgame": 2},
+                {"opening": 0, "middlegame": 9, "endgame": 0},
+                {"opening": 100, "middlegame": 3, "endgame": 4},
+            ):
+                alloc = af.allocate_budget(budget, avail)
+                self.assertEqual(sum(alloc.values()), min(budget, sum(avail.values())), avail)
+                for lane, n in alloc.items():
+                    self.assertLessEqual(n, avail[lane])
+
+    def test_zero_budget_or_no_tasks_gives_zero(self):
+        self.assertEqual(
+            af.allocate_budget(0, {"opening": 10, "middlegame": 10, "endgame": 10}),
+            {"opening": 0, "middlegame": 0, "endgame": 0},
+        )
+        self.assertEqual(
+            af.allocate_budget(10, {"opening": 0, "middlegame": 0, "endgame": 0}),
+            {"opening": 0, "middlegame": 0, "endgame": 0},
+        )
+
+    def test_shares_keep_lane_order_on_ties(self):
+        alloc = af.allocate_budget(3, {"opening": 9, "middlegame": 9, "endgame": 9})
+        self.assertEqual(sum(alloc.values()), 3)
+        self.assertEqual(alloc["opening"], 2)
+        self.assertEqual(alloc["middlegame"], 1)
+        self.assertEqual(alloc["endgame"], 0)
+
+
