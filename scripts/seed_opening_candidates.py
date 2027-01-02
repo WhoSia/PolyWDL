@@ -19,42 +19,32 @@ Stdlib plus python-chess. Usage:
 """
 import argparse
 import json
+import os
 from collections import deque
 
 import chess
 import chess.polyglot
 
-# Curated seeds, keyed by SAN move sequence. The keys are converted to Polyglot
-# keys at import time, so a transposition reaches the same entry.
-THEORY_SEEDS = {
-    "": ["e4", "d4", "c4", "Nf3", "g3", "b3", "f4"],
-    "e4": ["c5", "e5", "c6", "e6", "d5", "d6", "g6", "Nf6", "Nc6"],
-    "d4": ["Nf6", "d5", "e6", "f5", "d6", "g6"],
-    "c4": ["e5", "c5", "Nf6", "e6"],
-    "Nf3": ["d5", "Nf6", "c5", "g6", "d6"],
-    "g3": ["d5", "e5", "Nf6", "c5"],
-    "e4 e5 Nf3": ["Nc6", "Nf6", "d6"],
-    "e4 e5 Nf3 Nc6": ["Bb5", "Bc4", "d4", "Nc3", "h3"],
-    "e4 e5": ["Nf3", "Nc3", "Bc4", "f4"],
-    "e4 e5 Nf3 Nc6 Bb5": ["a6"],
-    "e4 e5 Nf3 Nc6 Bc4": ["Bc5", "Nf6"],
-    "e4 e5 Nf3 Nc6 Bc4 Nf6": ["Ng5"],
-    "e4 e5 Nf3 Nc6 d4": ["exd4"],
-    "e4 e5 Nf3 Nc6 Nc3": ["Nf6"],
-    "e4 e5 Nf3 Nf6": ["Bc4", "Nxe5", "d4"],
-    "e4 e5 Nf3 Nf6 Bc4": ["Nc6", "Bc5", "d6"],
-    "e4 c5": ["Nf3", "Nc3"],
-    "e4 c5 Nf3": ["d6", "Nc6", "e6", "g6", "e5"],
-    "e4 c5 Nf3 d6": ["d4", "Nc3", "Bb5", "c3"],
-    "e4 c5 Nf3 d6 d4": ["cxd4", "Nf6", "Nc6", "e6"],
-    "e4 c5 Nf3 d6 d4 cxd4": ["Nxd4"],
-    "e4 c5 Nf3 d6 d4 cxd4 Nxd4": ["Nf6", "Nc6", "e6", "g6", "a6"],
-    "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6": ["Nc3", "f3", "Be2", "Bd3", "e5"],
-    "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3": ["a6", "e6", "g6"],
-    "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6": ["Bg5", "Be3", "Be2", "h3", "f4", "Bc4", "g3"],
-    "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5": ["e6", "Nbd7", "e5"],
-    "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5 e6": ["f4", "Be2", "Qd2"],
-}
+DEFAULT_THEORY = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "profiles", "theory_seeds.json")
+TB_URL = "https://tablebase.lichess.ovh/standard"
+TB_MAX_PIECES = 7
+DEFAULT_MASTERS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data", "masters_cache.jsonl")
+
+
+def load_theory(path=DEFAULT_THEORY):
+    """SAN-prefix -> list of SAN seeds, from the curated JSON file."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if data.get("schema") != "polywdl.theory_seeds.v1":
+        raise ValueError(f"unexpected theory schema in {path}")
+    return data["seeds"]
+
+
+THEORY_SEEDS = load_theory()
 
 
 def _board_from_san(seq):
@@ -64,10 +54,10 @@ def _board_from_san(seq):
     return board
 
 
-def theory_by_key():
-    """Polyglot key -> list of SAN seeds, built from THEORY_SEEDS."""
+def theory_by_key(seeds=None):
+    """Polyglot key -> list of SAN seeds, built from the SAN-prefix table."""
     table = {}
-    for seq, moves in THEORY_SEEDS.items():
+    for seq, moves in (THEORY_SEEDS if seeds is None else seeds).items():
         key = chess.polyglot.zobrist_hash(_board_from_san(seq))
         bucket = table.setdefault(key, [])
         bucket.extend(m for m in moves if m not in bucket)
@@ -76,6 +66,11 @@ def theory_by_key():
 
 def fen4(board):
     return " ".join(board.fen().split()[:4])
+
+
+def board_fen(board):
+    """Full FEN with a zero clock pair, as the tablebase and explorer expect."""
+    return " ".join(board.fen().split()[:4]) + " 0 1"
 
 
 def load_freq(path):
@@ -97,6 +92,48 @@ def load_freq(path):
                     games[m["uci"]] = total
             table[key] = games
     return table
+
+
+def http_get_json(url, timeout=20.0):
+    """Default fetcher for the tablebase: parsed JSON, or raises on failure."""
+    import urllib.request
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def tablebase_best(board, fetch):
+    """Best moves (UCI) for a position of at most 7 pieces, or None.
+
+    Contract (doc section 1): the tablebase reports the outcome for the side to
+    move ("category"), and each move's category for the side that moves next.
+    - win / cursed-win: keep the moves that leave the opponent lost
+      (loss / blessed-loss); among them keep the smallest |dtz|.
+    - draw: keep the moves that keep the draw.
+    - loss / blessed-loss: keep the moves with the largest |dtz| (longest defence).
+    Returns None when the position is not in the tablebase or is too large.
+    """
+    if len(board.piece_map()) > TB_MAX_PIECES:
+        return None
+    import urllib.parse
+    data = fetch(f"{TB_URL}?{urllib.parse.urlencode({'fen': board_fen(board)})}")
+    if not data or "moves" not in data:
+        return None
+    cat = data.get("category")
+    moves = data["moves"]
+    if cat in ("win", "cursed-win"):
+        good = [m for m in moves if m.get("category") in ("loss", "blessed-loss")]
+        good.sort(key=lambda m: abs(m.get("dtz", 0)) or 10**9)
+        best = good[:1]
+    elif cat == "draw":
+        best = [m for m in moves if m.get("category") == "draw"]
+    elif cat in ("loss", "blessed-loss"):
+        if not moves:
+            return None
+        top = max(abs(m.get("dtz", 0)) for m in moves)
+        best = [m for m in moves if abs(m.get("dtz", 0)) == top]
+    else:
+        return None
+    return [m["uci"] for m in best] or None
 
 
 def candidates_for(board, ply, theory, freq, args):
@@ -123,12 +160,19 @@ def candidates_for(board, ply, theory, freq, args):
     if ply < args.expand_all_legal_under_ply:
         for move in board.legal_moves:
             add(move.uci(), "all")
+    if getattr(args, "tablebase", False):
+        best = tablebase_best(board, args.fetch or http_get_json)
+        if best:
+            return [(uci, "tablebase") for uci in best]
     return out
 
 
 def build_tree(args):
-    theory = theory_by_key()
-    freq = load_freq(args.masters) if args.masters else None
+    theory = theory_by_key(load_theory(args.theory) if getattr(args, "theory", None) else None)
+    path = args.masters
+    if path is None and os.path.exists(DEFAULT_MASTERS):
+        path = DEFAULT_MASTERS  # a fetched cache widens the tree automatically
+    freq = load_freq(path) if path and not getattr(args, "no_masters", False) else None
     start = chess.Board()
     queue = deque([(start, 0)])
     seen = {chess.polyglot.zobrist_hash(start)}
@@ -163,10 +207,15 @@ def build_tree(args):
 def parse_args(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("-o", "--out", required=True)
-    ap.add_argument("--masters", help="explorer-format frequency cache (JSONL)")
+    ap.add_argument("--masters", default=None,
+                    help="explorer-format frequency cache (JSONL); default data/masters_cache.jsonl if present")
+    ap.add_argument("--no-masters", action="store_true", help="ignore the frequency cache")
     ap.add_argument("--min-games", type=int, default=50)
     ap.add_argument("--top", type=int, default=8, help="frequency candidates per position")
     ap.add_argument("--max-ply", type=int, default=30)
+    ap.add_argument("--theory", default=DEFAULT_THEORY, help="theory seed JSON")
+    ap.add_argument("--tablebase", action="store_true",
+                    help="use Lichess tablebase best moves at <= 7 pieces")
     ap.add_argument("--expand-all-legal-under-ply", type=int, default=0,
                     help="add every legal move below this ply (0 = off)")
     return ap.parse_args(argv)
@@ -174,6 +223,7 @@ def parse_args(argv):
 
 def main(argv=None):
     args = parse_args(argv)
+    args.fetch = None
     rows = build_tree(args)
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         for row in rows:
