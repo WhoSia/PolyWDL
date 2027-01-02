@@ -108,13 +108,13 @@ pub const PROFILES: [BookProfile; 8] = [
     },
     BookProfile {
         name: "adaptive",
-        description: "Adaptive full-sigmoid (recommended): no top-k cap, every evaluated line kept (delta-u 100, delta-cp 10000), MultiPV 8, max_ply 50",
+        description: "Adaptive full-sigmoid (recommended): no top-k cap, every PV line of each record kept (delta-u 100, delta-cp 10000, multipv 0 = all lines), max_ply 50",
         tau: 1.0,
         cutoff_delta_u: 100.0,
         cutoff_delta_cp: 10_000,
         beta: 0.0,
         top_k: None,
-        multipv: 8,
+        multipv: 0,
         max_ply: 50,
     },
 ];
@@ -243,7 +243,8 @@ mod tests {
         let a = BookProfile::parse("adaptive").unwrap();
         assert_eq!(a.top_k, None);
         assert_eq!(a.beta, 0.0);
-        assert_eq!((a.multipv, a.max_ply), (8, 50));
+        // multipv 0 = every PV line of a record (no silent truncation).
+        assert_eq!((a.multipv, a.max_ply), (0, 50));
         // delta-u 100 = the whole 0..100 WDL range, so no evaluated line is cut.
         assert!(a.cutoff_delta_u >= 100.0);
         assert!(a.cutoff_delta_cp >= 10_000);
