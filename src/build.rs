@@ -118,6 +118,8 @@ pub struct BuildConfig {
     pub profile: Option<String>,
     /// Masters popularity per move (`--freq`); required when `weight.beta > 0`.
     pub popularity: Option<crate::popularity::Popularity>,
+    /// Forced tablebase entries (`--tb7-override`), applied after pruning.
+    pub tb7_override: Option<Vec<crate::polyglot::Entry>>,
 }
 
 impl Default for BuildConfig {
@@ -134,6 +136,7 @@ impl Default for BuildConfig {
             min_pieces: 0,
             profile: None,
             popularity: None,
+            tb7_override: None,
         }
     }
 }
@@ -452,7 +455,10 @@ pub fn build_book_from_jsonl<R: BufRead, W: Write>(
     let mut sha = Sha256::new();
     let (nodes, pass1) = accumulate(reader, cfg, &mut sha)?;
     let input_sha256 = sha.finalize_hex();
-    let pruned = prune_bfs_rule(&nodes, &cfg.ply_rule());
+    let mut pruned = prune_bfs_rule(&nodes, &cfg.ply_rule());
+    if let Some(forced) = &cfg.tb7_override {
+        pruned.entries = crate::tb7_override::apply_tb7_override(&pruned.entries, forced);
+    }
     validate_entries(&pruned.entries).map_err(|e| e.to_string())?;
     let mut bytes: Vec<u8> = Vec::with_capacity(pruned.entries.len() * ENTRY_SIZE);
     write_book(&mut bytes, &pruned.entries).map_err(|e| e.to_string())?;
@@ -502,6 +508,14 @@ fn histogram_json(hist: &[(u32, usize)]) -> String {
 }
 
 /// Deterministic manifest JSON (identical across runs except `wall_time_ms`).
+/// The engine whose calibrated scale uses this WDL model (`"none"` if unmapped).
+fn engine_for_model(model: crate::wdl::WdlModel) -> &'static str {
+    crate::wdl::ENGINE_SCALES
+        .iter()
+        .find(|s| s.model == Some(model))
+        .map_or("none", |s| s.engine)
+}
+
 pub fn manifest_json(report: &BuildReport) -> String {
     let c = &report.params;
     let w = &c.weight;
@@ -518,6 +532,11 @@ pub fn manifest_json(report: &BuildReport) -> String {
          \x20   \"cutoff_delta_u\": {cutu},\n\
          \x20   \"cutoff_delta_cp\": {cutcp},\n\
          \x20   \"beta\": {beta},\n\
+         \x20   \"score_space\": \"{score_space}\",\n\
+         \x20   \"engine_model\": \"{engine_model}\",\n\
+         \x20   \"freq_sha256\": {freq_sha},\n\
+         \x20   \"freq_positions\": {freq_positions},\n\
+         \x20   \"tb7_override_entries\": {tb7_count},\n\
          \x20   \"top_k\": {top_k},\n\
          \x20   \"multipv\": {multipv},\n\
          \x20   \"max_ply\": {maxply},\n\
@@ -573,6 +592,20 @@ pub fn manifest_json(report: &BuildReport) -> String {
         cutu = json_f64(w.cutoff_delta_u),
         cutcp = w.cutoff_delta_cp,
         beta = json_f64(w.beta),
+        score_space = w.score_space.name(),
+        engine_model = engine_for_model(w.model),
+        freq_sha = match c.popularity.as_ref().and_then(|p| p.sha256()) {
+            Some(h) => format!("\"{h}\""),
+            None => "null".to_string(),
+        },
+        freq_positions = match &c.popularity {
+            Some(p) => p.positions().to_string(),
+            None => "null".to_string(),
+        },
+        tb7_count = match &c.tb7_override {
+            Some(v) => v.len().to_string(),
+            None => "null".to_string(),
+        },
         top_k = match w.top_k {
             Some(k) => k.to_string(),
             None => "null".to_string(),
@@ -895,6 +928,11 @@ mod tests {
         assert!(entries.len() > 50);
         let json = manifest_json(&report);
         for needle in [
+            "\"score_space\": \"linear\"",
+            "\"engine_model\": \"sf19\"",
+            "\"freq_sha256\": null",
+            "\"freq_positions\": null",
+            "\"tb7_override_entries\": null",
             "\"schema\": \"polywdl.manifest.v1\"",
             "\"wdl_model\": \"sf19\"",
             "\"tau\": 1.0",
