@@ -27,6 +27,7 @@ in JSON so a restarted run resumes the cycle count. Stdlib only; policy
 helpers are pure so tests can exercise them directly.
 """
 import argparse
+import errno
 import json
 import math
 import os
@@ -45,6 +46,13 @@ LANE_SHARES = {"opening": 0.60, "middlegame": 0.25, "endgame": 0.15}
 LANE_MULTIPV = {"opening": 5, "middlegame": 3, "endgame": 2}
 LANE_STAGE = {"opening": "deep", "middlegame": "screen", "endgame": "deep"}
 CYCLE_HISTORY = 20
+# A Windows file lock (Defender, the indexer, a backup tool) holds the master
+# for a moment and os.replace fails with a sharing/access error; retry with
+# backoff instead of killing the whole night's loop.
+REPLACE_ATTEMPTS = 8
+REPLACE_DELAYS = (0.25, 0.5, 1.0, 2.0, 4.0, 4.0, 4.0, 4.0)
+LOCK_WINERRORS = (5, 32, 33)
+LOCK_ERRNOS = (errno.EACCES, errno.EBUSY, errno.EPERM)
 
 
 def plan_argv(bin_, master, freq, work, cfg):
@@ -265,6 +273,32 @@ def build_due(evals_since_build, cycles_since_build, build_every_new, build_ever
     return False
 
 
+def replace_delay(attempt):
+    """Seconds to wait before replace retry number `attempt` (1-based)."""
+    return REPLACE_DELAYS[min(attempt, len(REPLACE_DELAYS)) - 1]
+
+
+def is_lock_error(err):
+    """True for a transient file lock: PermissionError or a sharing/access code."""
+    if isinstance(err, PermissionError):
+        return True
+    if getattr(err, "winerror", None) in LOCK_WINERRORS:
+        return True
+    return getattr(err, "errno", None) in LOCK_ERRNOS
+
+
+def replace_retry(src, dst):
+    """`os.replace(src, dst)` retried with backoff on a transient lock."""
+    for attempt in range(1, REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as err:
+            if attempt >= REPLACE_ATTEMPTS or not is_lock_error(err):
+                raise
+            time.sleep(replace_delay(attempt))
+
+
 def rotate_backup(master):
     """Keep one rolling `master.bak` copy of the master before it is replaced."""
     if not os.path.exists(master):
@@ -272,7 +306,7 @@ def rotate_backup(master):
     bak = master + ".bak"
     tmp = bak + ".tmp"
     shutil.copy2(master, tmp)
-    os.replace(tmp, bak)
+    replace_retry(tmp, bak)
     return bak
 
 
@@ -281,6 +315,8 @@ def replace_with_backup(master, staged):
 
     `staged` must hold at least as many rows as the current master: a merge
     only adds or replaces records, so a shorter file means a broken merge.
+    A locked replace is retried with backoff (`replace_retry`); the backup is
+    written first, so the original master survives a failed replace.
     """
     before = count_lines(master)
     if count_lines(staged) < before:
@@ -289,10 +325,13 @@ def replace_with_backup(master, staged):
         )
     bak = rotate_backup(master)
     try:
-        os.replace(staged, master)
+        replace_retry(staged, master)
     except OSError:
         if bak:
-            shutil.copy2(bak, master)
+            try:
+                shutil.copy2(bak, master)
+            except OSError:
+                pass
         raise
     return bak
 
