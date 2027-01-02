@@ -7,6 +7,7 @@ import chess.polyglot
 import jsonschema
 
 import grid_common as grid
+from uci_records import board_from_fen
 
 SCHEMA = os.path.join(os.path.dirname(__file__), "..", "schemas", "eval_shard_v1.json")
 VALIDATOR = jsonschema.Draft202012Validator(grid.read_json(SCHEMA))
@@ -18,7 +19,7 @@ def check_position(record):
     if errors:
         return errors
     try:
-        board = chess.Board(record["fen"] + " 0 1")
+        board = board_from_fen(record["fen"])
         grid.parse_time(record["timestamp"])
     except ValueError as err:
         return [str(err)]
@@ -57,6 +58,6 @@ def usable_prior(record, params):
     """A lichess_cloud record good enough to count as prior/fallback."""
     if check_position(record) or record["source"] != "lichess_cloud":
         return False
-    board = chess.Board(record["fen"] + " 0 1")
+    board = board_from_fen(record["fen"])
     need = min(params["lichess_min_mpv"], board.legal_moves.count())
     return record["depth"] >= params["lichess_min_depth"] and len(record["pvs"]) >= need
