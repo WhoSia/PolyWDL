@@ -50,7 +50,7 @@ def terminal_record(board):
 
 
 def board_of(fen):
-    return chess.Board(fen + " 0 1")
+    return uci_records.board_from_fen(fen)
 
 
 def load_cache(path):
