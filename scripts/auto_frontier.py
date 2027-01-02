@@ -142,6 +142,35 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
+def ensure_state(state):
+    """Fill the reach-phase keys of a resumable state (older states get defaults)."""
+    state.setdefault("cycles", 0)
+    state.setdefault("total_evals", 0)
+    state.setdefault("limit", None)
+    state.setdefault("phase_counts", {})
+    state.setdefault("min_pieces", None)
+    state.setdefault("max_ply_seen", None)
+    state.setdefault("lane_allocs", {})
+    state.setdefault("lane_counts", {})
+    state.setdefault("tunnels", {})
+    state.setdefault("promoted", 0)
+    state.setdefault("promoted_last", 0)
+    state.setdefault("last_build_evals", 0)
+    state.setdefault("evals_since_build", 0)
+    state.setdefault("cycles_since_build", 0)
+    state.setdefault("cycle_history", [])
+    return state
+
+
+def record_cycle(state, entry, history=CYCLE_HISTORY):
+    """Append one cycle summary to `cycle_history`, keeping the last `history`."""
+    rows = state.setdefault("cycle_history", [])
+    rows.append(entry)
+    if len(rows) > history:
+        del rows[: len(rows) - history]
+    return entry
+
+
 
 
 def main(argv=None):
