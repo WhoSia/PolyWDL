@@ -4,16 +4,22 @@
   "profiles": [
     {
       "name": "adaptive-v1",
-      "description": "Variable width and depth from real-game statistics: ply <= core_ply, reach >= reach_high or >= wide_k played moves is core (MultiPV 8, top-k 4..8); a main line is MultiPV 5 / top-k 5; a rare, forced or unseen position is MultiPV 2 / top-k 2; depth 10..20 from the VOI ladder.",
+      "description": "Variable evaluation width and depth from real-game statistics, with no fixed top-k cap: ply <= core_ply, reach >= reach_high or >= wide_k played moves is core (MultiPV 4..8 from the played move count); a main line is MultiPV 3..5; a rare, forced or unseen position is MultiPV 2; depth 10..20 from the VOI ladder. The book keeps every evaluated line and only the WDL sigmoid decides its weight.",
       "core_ply": 16,
       "reach_high": 0.005,
       "reach_low": 0.0002,
       "min_share": 0.01,
       "wide_k": 5,
-      "early_min_top_k": 4,
-      "core": { "multipv": 8, "top_k": 8 },
-      "main": { "multipv": 5, "top_k": 5 },
-      "rare": { "multipv": 2, "top_k": 2 },
+      "early_min_multipv": 4,
+      "core_multipv": 8,
+      "main_multipv": 5,
+      "rare_multipv": 2,
+      "candidate_policy": {
+        "note": "ChessBase-style candidate generation: never rely on one MultiPV pass alone",
+        "full_seed_ply": 4,
+        "sources": ["lichess_masters share >= min_share", "every legal move at ply <= full_seed_ply"],
+        "child_eval": "evaluate the child position alone (single PV, or go searchmoves <m>) so MultiPV dilution is zero and transpositions share one eval_history key"
+      },
       "depth_tiers": [
         { "min_voi": 0.2, "depth": 20 },
         { "min_voi": 0.05, "depth": 18 },
@@ -23,13 +29,14 @@
         { "min_voi": 0.0, "depth": 10 }
       ],
       "recommended_build": {
-        "note": "build-book flags for an adaptive book: the balanced blunder gates plus the per-position top-k of the plan",
-        "profile": "balanced",
+        "note": "build-book profile `adaptive`: no top-k cap and no blunder cut; every evaluated line is kept and only its WDL sigmoid weight (quantized to u16, minimum 1) compresses it",
+        "profile": "adaptive",
         "tau": 1.0,
-        "cutoff_delta_u": 5.0,
-        "cutoff_delta_cp": 150,
+        "cutoff_delta_u": 100.0,
+        "cutoff_delta_cp": 10000,
+        "top_k": null,
         "multipv": 8,
-        "adaptive_plan": true
+        "max_ply": 50
       }
     }
   ]

@@ -11,12 +11,14 @@
 //! ```
 //!
 //! `VOI` picks the search depth from the profile's depth ladder and the
-//! practically played moves pick the width: a core position (ply <= core ply,
-//! a reach above `reach_high`, or many played moves) is planned wide
-//! (MultiPV 8, top-k up to 8), a rare or forced one narrow (MultiPV 2, top-k
-//! 2). The planner never lets the early game fall below `early_min_top_k`, so
-//! a fixed top-2 cap can no longer cut a main line such as the Najdorf
-//! `6. Bg5` out of the book.
+//! practically played moves pick the evaluation width (`MultiPV`): a core
+//! position (ply <= core ply, a reach above `reach_high`, or many played
+//! moves) is planned wide (4..8 lines), a rare or forced one narrow (2). The
+//! book keeps every evaluated line, so width is branching and no fixed top-k
+//! cap exists: the Najdorf `6. Bg5` and the `1. e4` defences can no longer be
+//! cut out. When one MultiPV pass cannot see a played move (it ranked below
+//! the returned lines), the ChessBase-style candidate policy of the profile
+//! seeds that child position as its own single-PV evaluation task.
 //!
 //! Both the statistics cache and the profile JSON accept more than one shape:
 //! the stats cache reads a Lichess Explorer response (`white/draws/black` plus
@@ -183,13 +185,6 @@ pub struct DepthTier {
     pub depth: u32,
 }
 
-/// MultiPV and top-k pair of one width class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Branch {
-    pub multipv: usize,
-    pub top_k: usize,
-}
-
 /// One adaptive profile of `profiles/adaptive_profiles.json`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AdaptiveProfile {
@@ -203,28 +198,16 @@ pub struct AdaptiveProfile {
     pub min_share: f64,
     /// At this many practical moves the position is core width.
     pub wide_k: usize,
-    /// Hard floor of `top_k` inside the core opening (never a fixed top-2).
-    pub early_min_top_k: usize,
-    pub core: Branch,
-    pub main: Branch,
-    pub rare: Branch,
+    /// Hard floor of the MultiPV width inside the core opening.
+    pub early_min_multipv: usize,
+    pub core_multipv: usize,
+    pub main_multipv: usize,
+    pub rare_multipv: usize,
     pub depth_tiers: Vec<DepthTier>,
 }
 
 /// The profile file embedded at build time, so code and JSON cannot drift.
 pub const PROFILES_JSON: &str = include_str!("../profiles/adaptive_profiles.json");
-
-fn branch(obj: &Object, name: &str) -> Result<Branch, String> {
-    let Some(Json::Obj(map)) = obj.get(name) else {
-        return Err(format!("missing '{name}' object"));
-    };
-    let multipv = json_fields::int(map, "multipv")? as usize;
-    let top_k = json_fields::int(map, "top_k")? as usize;
-    if top_k == 0 || top_k > multipv {
-        return Err(format!("{name}: need 1 <= top_k <= multipv"));
-    }
-    Ok(Branch { multipv, top_k })
-}
 
 fn parse_tiers(obj: &Object) -> Result<Vec<DepthTier>, String> {
     let Some(Json::Arr(items)) = obj.get("depth_tiers") else {
@@ -294,10 +277,10 @@ impl AdaptiveProfile {
             reach_low: json_fields::number(map, "reach_low")?,
             min_share: json_fields::number(map, "min_share")?,
             wide_k: json_fields::int(map, "wide_k")? as usize,
-            early_min_top_k: json_fields::int(map, "early_min_top_k")? as usize,
-            core: branch(map, "core")?,
-            main: branch(map, "main")?,
-            rare: branch(map, "rare")?,
+            early_min_multipv: json_fields::int(map, "early_min_multipv")? as usize,
+            core_multipv: json_fields::int(map, "core_multipv")? as usize,
+            main_multipv: json_fields::int(map, "main_multipv")? as usize,
+            rare_multipv: json_fields::int(map, "rare_multipv")? as usize,
             depth_tiers: parse_tiers(map)?,
         };
         profile.validate()?;
@@ -314,8 +297,11 @@ impl AdaptiveProfile {
         if self.reach_low > self.reach_high {
             return Err("reach_low must be <= reach_high".to_string());
         }
-        if self.early_min_top_k == 0 || self.early_min_top_k > self.core.multipv {
-            return Err("early_min_top_k must be in 1..=core.multipv".to_string());
+        if self.rare_multipv == 0 || self.early_min_multipv > self.core_multipv {
+            return Err("need 1 <= rare_multipv and early_min_multipv <= core_multipv".to_string());
+        }
+        if self.main_multipv > self.core_multipv {
+            return Err("main_multipv must be <= core_multipv".to_string());
         }
         Ok(())
     }
@@ -355,13 +341,12 @@ impl WidthClass {
     }
 }
 
-/// The plan of one position: width, depth and the statistics behind them.
+/// The plan of one position: evaluation width, depth and the statistics behind them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub class: WidthClass,
     pub depth: u32,
     pub multipv: usize,
-    pub top_k: usize,
     pub voi: f64,
     pub p_reach: f64,
     pub total: u64,
@@ -373,9 +358,15 @@ pub struct Plan {
 
 /// Plan one position from its Lichess statistics (or `None` when unseen).
 ///
-/// The early game is always core width with `top_k >= early_min_top_k`, so a
-/// fixed top-2 cap can never return: `1. e4` keeps its main defences and the
-/// Najdorf keeps `6. Bg5` among the played moves.
+/// The width is how many lines the engine evaluates here (`MultiPV`); the book
+/// keeps all of them (no top-k cap), so width and book branching are the same
+/// number. The early game is always core width with `multipv >=
+/// early_min_multipv`, so a fixed top-2 book can never return: `1. e4` keeps
+/// its main defences and the Najdorf keeps `6. Bg5` among the played moves.
+/// When `k_practical` undercounts the real candidate list (one MultiPV pass
+/// cannot see a move the engine ranked below its MultiPV), the ChessBase-style
+/// candidate policy of the profile (`candidate_policy`) seeds the missing
+/// children as their own evaluation tasks.
 pub fn plan_position(
     profile: &AdaptiveProfile,
     ply: u32,
@@ -417,21 +408,20 @@ pub fn plan_position(
         WidthClass::Main
     };
 
-    let (multipv, top_k) = match class {
+    // One line per practical move plus one spare, within the class budget.
+    let multipv = match class {
         WidthClass::Core => {
-            let floor = if early { profile.early_min_top_k } else { 1 };
-            let top_k = (k_practical + 1).clamp(floor, profile.core.top_k);
-            (profile.core.multipv.max(top_k), top_k)
+            let floor = if early { profile.early_min_multipv } else { 1 };
+            (k_practical + 1).clamp(floor, profile.core_multipv)
         }
-        WidthClass::Main => (profile.main.multipv, profile.main.top_k),
-        WidthClass::Rare => (profile.rare.multipv, profile.rare.top_k),
+        WidthClass::Main => (k_practical + 1).clamp(2, profile.main_multipv),
+        WidthClass::Rare => profile.rare_multipv,
     };
 
     Plan {
         class,
         depth: profile.depth_for(voi),
         multipv,
-        top_k,
         voi,
         p_reach,
         total,
@@ -446,6 +436,16 @@ mod tests {
     use super::*;
 
     const ROOT_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    fn stats(total: u64, moves: &[(&str, u64)]) -> StatsRecord {
+        StatsRecord {
+            total,
+            moves: moves
+                .iter()
+                .map(|(uci, n)| (parse_uci(uci).unwrap(), *n))
+                .collect(),
+        }
+    }
 
     #[test]
     fn loads_the_explorer_master_shape() {
@@ -480,18 +480,19 @@ mod tests {
     }
 
     #[test]
-    fn builtin_profile_parses_from_the_embedded_json() {
+    fn builtin_profile_carries_no_fixed_top_k_cap() {
         let p = AdaptiveProfile::builtin("adaptive-v1").unwrap();
         assert_eq!(p.core_ply, 16);
-        assert_eq!((p.core.multipv, p.core.top_k), (8, 8));
-        assert_eq!((p.main.multipv, p.main.top_k), (5, 5));
-        assert_eq!((p.rare.multipv, p.rare.top_k), (2, 2));
-        assert_eq!(p.early_min_top_k, 4);
+        assert_eq!((p.core_multipv, p.main_multipv, p.rare_multipv), (8, 5, 2));
+        assert_eq!(p.early_min_multipv, 4);
         assert_eq!(p.depth_tiers.len(), 6);
         assert_eq!(p.depth_for(0.544), 20);
         assert_eq!(p.depth_for(0.0298), 16);
         assert_eq!(p.depth_for(0.00196), 12);
         assert_eq!(p.depth_for(0.0), 10);
+        // The only top_k in the file is the documented null of the recommended build.
+        assert!(!PROFILES_JSON.contains("top_k\": 2"));
+        assert_eq!(PROFILES_JSON.matches("top_k").count(), 1);
         let err = AdaptiveProfile::builtin("hyper").unwrap_err();
         assert!(err.contains("unknown adaptive profile 'hyper'"));
         assert!(err.contains("adaptive-v1"));
@@ -503,20 +504,10 @@ mod tests {
         assert!(AdaptiveProfile::parse(&bad, "adaptive-v1")
             .unwrap_err()
             .contains("min_voi 0.0"));
-        let bad = PROFILES_JSON.replace("\"top_k\": 2", "\"top_k\": 4");
+        let bad = PROFILES_JSON.replace("\"rare_multipv\": 2", "\"rare_multipv\": 0");
         assert!(AdaptiveProfile::parse(&bad, "adaptive-v1")
             .unwrap_err()
-            .contains("top_k <= multipv"));
-    }
-
-    fn stats(total: u64, moves: &[(&str, u64)]) -> StatsRecord {
-        StatsRecord {
-            total,
-            moves: moves
-                .iter()
-                .map(|(uci, n)| (parse_uci(uci).unwrap(), *n))
-                .collect(),
-        }
+            .contains("rare_multipv"));
     }
 
     #[test]
@@ -537,14 +528,14 @@ mod tests {
         );
         let plan = plan_position(&p, 1, Some(&after_e4), 2_997_412);
         assert_eq!(plan.class, WidthClass::Core);
-        assert!(plan.top_k >= 6 && plan.top_k <= 8, "top_k {}", plan.top_k);
+        assert_eq!(plan.k_practical, 7);
         assert_eq!(plan.multipv, 8);
         assert_eq!(plan.depth, 20);
 
-        // A position the cache never saw still gets the early floor, not top-2.
+        // A position the cache never saw still gets the early floor, not 2.
         let unseen = plan_position(&p, 8, None, 2_997_412);
         assert_eq!(unseen.class, WidthClass::Core);
-        assert_eq!((unseen.top_k, unseen.multipv, unseen.depth), (4, 8, 10));
+        assert_eq!((unseen.multipv, unseen.depth), (4, 10));
     }
 
     #[test]
@@ -570,7 +561,7 @@ mod tests {
         let plan = plan_position(&p, 10, Some(&najdorf), 2_997_412);
         assert_eq!(plan.class, WidthClass::Core);
         assert_eq!(plan.k_practical, 10);
-        assert_eq!((plan.top_k, plan.multipv), (8, 8));
+        assert_eq!(plan.multipv, 8);
         assert_eq!(plan.depth, 16);
         assert!(plan.voi > 0.02 && plan.voi < 0.04);
     }
@@ -583,10 +574,10 @@ mod tests {
             123_591,
             &[("b5a4", 112_756), ("b5c6", 10_780), ("b5c4", 51)],
         );
-        // ply 10 is still core width, and the floor keeps 4 moves (not 2).
+        // ply 10 is still core width, and the floor keeps 4 lines (not 2).
         let early = plan_position(&p, 10, Some(&ruy), 2_997_412);
         assert_eq!(early.class, WidthClass::Core);
-        assert_eq!(early.top_k, 4);
+        assert_eq!(early.multipv, 4);
         // The same shape past the core ply, with middling reach, is main.
         let mid = stats(
             8_000,
@@ -599,15 +590,15 @@ mod tests {
         );
         let main = plan_position(&p, 24, Some(&mid), 2_997_412);
         assert_eq!(main.class, WidthClass::Main);
-        assert_eq!((main.top_k, main.multipv), (5, 5));
+        assert_eq!(main.multipv, 5);
         assert_eq!(main.k_practical, 4);
         assert_eq!(main.depth, 12);
         assert!((main.voi - 0.00107).abs() < 1e-5);
-        // One practical move beyond the core ply is rare: top-k 2, depth 10.
+        // One practical move beyond the core ply is rare: two lines, depth 10.
         let forced = stats(11_884, &[("e7e5", 11_740), ("e7e6", 100), ("g7g6", 40)]);
         let rare = plan_position(&p, 20, Some(&forced), 2_997_412);
         assert_eq!(rare.class, WidthClass::Rare);
-        assert_eq!((rare.top_k, rare.multipv, rare.depth), (2, 2, 10));
+        assert_eq!((rare.multipv, rare.depth), (2, 10));
         // Unseen beyond the core ply: rare too, zero value.
         let unseen = plan_position(&p, 30, None, 2_997_412);
         assert_eq!(unseen.class, WidthClass::Rare);
