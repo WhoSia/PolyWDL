@@ -111,3 +111,80 @@ fn legacy_plan_doe_plan_and_summary_hashes_are_unchanged() {
     assert_eq!(sha256_hex(&fs::read(&summary).unwrap()), LEGACY_SUMMARY_SHA);
 }
 
+#[test]
+fn cli_plan_lanes_writes_lanes_tunnels_and_the_phase_summary() {
+    let dir = temp_dir("plan_lanes");
+    let master = dir.join("master.jsonl");
+    write_line_evals(&master, 46);
+    let plan = dir.join("lanes.json");
+    let summary = dir.join("lanes.summary.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_polywdl"))
+        .arg("plan-lanes")
+        .arg(&master)
+        .arg("--out")
+        .arg(&plan)
+        .arg("--summary")
+        .arg(&summary)
+        .args([
+            "--mode",
+            "freq-novelty",
+            "--max-ply",
+            "50",
+            "--endgame-pieces",
+            "12",
+            "--endgame-max-ply",
+            "120",
+            "--endgame-boost",
+            "2.0",
+            "--tunnel-anchors",
+            "3",
+            "--tunnel-beam",
+            "2",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("plan-lanes:"))
+        .unwrap();
+    assert!(line.contains("mode=freq-novelty"), "{line}");
+
+    let plan_text = fs::read_to_string(&plan).unwrap();
+    assert!(plan_text.starts_with("{\n \"schema\":\"polywdl.lanes.v1\""));
+    for lane in ["opening", "middlegame", "endgame"] {
+        assert!(plan_text.contains(&format!("{lane}\":")), "{lane}");
+        let reported: usize = line
+            .split(&format!("{lane}="))
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(reported > 0, "{lane} lane is empty: {line}");
+        assert_eq!(
+            plan_text.matches(&format!("\"lane\":\"{lane}\"")).count(),
+            reported,
+            "{lane} task count"
+        );
+    }
+    assert!(plan_text.contains("\"reached\":true"));
+    assert!(plan_text.contains("\"capture\":true"));
+
+    let summary_text = fs::read_to_string(&summary).unwrap();
+    assert!(summary_text.contains("\"schema\": \"polywdl.lanes.v1\""));
+    assert!(
+        summary_text.contains("\"phase_counts\":{\"opening\":48,\"middlegame\":25,\"endgame\":21}")
+    );
+    assert!(summary_text.contains("\"min_pieces\":11"));
+    assert!(summary_text.contains("\"max_ply_seen\":47"));
+    assert!(summary_text.contains("\"tunnels\":{\"anchors\":3,\"reached\":3,\"tasks\":0}"));
+}
+
