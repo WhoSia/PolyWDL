@@ -236,5 +236,50 @@ class VerifyTest(Submitted):
         self.assertFalse(os.path.exists(self.path("s0001", "verified")))
 
 
+class RejectTest(Submitted):
+    def reject(self, change=None, edit=None):
+        stem = self.submit()
+        if change:
+            self.rewrite(stem, change)
+        if edit:
+            self.edit_meta(stem, edit)
+        result = self.verify(stem, "--recheck", "--engine", self.engine, "--receipt")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(os.path.exists(self.path("s0001.alice", "failed")))
+        self.assertFalse(os.path.exists(self.path("s0001", "verified")))
+
+    def test_threads_other_than_one_are_rejected(self):
+        self.reject(edit=lambda m: m["engine"].update(threads=2))
+
+    def test_short_depth_is_rejected(self):
+        self.reject(edit=lambda m: m["engine"].update(depth=3))
+
+    def test_missing_position_is_rejected(self):
+        self.reject(change=lambda recs: recs[:-1])
+
+    def test_duplicate_position_is_rejected(self):
+        self.reject(change=lambda recs: recs + [recs[0]])
+
+    def test_illegal_move_is_rejected(self):
+        def illegal(recs):
+            recs[0]["evals"][0]["pvs"][0]["line"] = "a1a1"
+            return recs
+
+        self.reject(change=illegal)
+
+    def test_wrong_nonce_is_rejected(self):
+        stem = self.submit()
+        with open(self.path(stem, "reveals").replace(".json", ".nonce"), "w", encoding="utf-8") as f:
+            f.write("b" * 64 + "\n")
+        self.assertEqual(self.verify(stem).returncode, 1)
+
+    def test_quarantine_bans_every_shard_of_the_handle(self):
+        stem = self.submit()
+        self.rewrite(stem, lambda recs: recs[:-1])
+        self.assertEqual(self.verify(stem, "--quarantine-contributor").returncode, 1)
+        self.assertTrue(os.path.exists(self.path("s0002.alice", "failed")))
+        self.assertEqual(shard_claim.state(self.root, "s0002", grid.now()), "open")
+
+
 if __name__ == "__main__":
     unittest.main()
