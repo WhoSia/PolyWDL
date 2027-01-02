@@ -299,3 +299,74 @@ fn doe_cfg() -> DoeConfig {
     }
 }
 
+#[test]
+fn phase_classifies_material_first_then_opening_by_ply() {
+    assert_eq!(Phase::classify(0, 32, 12), Phase::Opening);
+    assert_eq!(Phase::classify(24, 13, 12), Phase::Opening);
+    assert_eq!(Phase::classify(25, 13, 12), Phase::Middlegame);
+    assert_eq!(Phase::classify(25, 12, 12), Phase::Endgame);
+    assert_eq!(Phase::classify(10, 8, 12), Phase::Endgame);
+    assert_eq!(Phase::classify(30, 32, 0), Phase::Middlegame);
+    assert_eq!(Phase::classify(10, 8, 0), Phase::Opening);
+    let mut c = PhaseCounts::default();
+    c.add(Phase::Opening);
+    c.add(Phase::Middlegame);
+    c.add(Phase::Endgame);
+    c.add(Phase::Endgame);
+    assert_eq!(
+        (c.opening, c.middlegame, c.endgame, c.total()),
+        (1, 1, 2, 4)
+    );
+    assert_eq!(c.get(Phase::Endgame), 2);
+    assert_eq!(
+        Phase::ALL.map(Phase::name),
+        ["opening", "middlegame", "endgame"]
+    );
+}
+
+#[test]
+fn wdl_gap_is_best_minus_second_and_sharpness_prefers_small_gaps() {
+    let weight = WeightConfig::default();
+    let rec = EvalRecord {
+        fen: String::new(),
+        material: 78,
+        depth: 14,
+        candidates: vec![
+            Candidate::new(1, 19),
+            Candidate::new(2, 15),
+            Candidate::new(3, 14),
+        ],
+    };
+    let gap = wdl_gap_u(&rec, &weight).unwrap();
+    let expect = expected_score_u(19, 78, weight.model) - expected_score_u(15, 78, weight.model);
+    assert!((gap - expect).abs() < 1e-12);
+    assert!(gap > 0.0);
+    let shuffled = EvalRecord {
+        candidates: vec![
+            Candidate::new(3, 14),
+            Candidate::new(1, 19),
+            Candidate::new(2, 15),
+        ],
+        ..rec.clone()
+    };
+    assert!((wdl_gap_u(&shuffled, &weight).unwrap() - gap).abs() < 1e-12);
+    let forced = EvalRecord {
+        candidates: vec![Candidate::new(1, 19)],
+        ..rec.clone()
+    };
+    assert_eq!(wdl_gap_u(&forced, &weight), None);
+
+    let tight = sharpness(Some(0.0), 1.0);
+    let mid = sharpness(Some(gap), 1.0);
+    let loose = sharpness(Some(5.0), 1.0);
+    assert_eq!(tight, 1.0);
+    assert!(tight > mid && mid > loose && loose > 0.0);
+    assert_eq!(sharpness(None, 1.0), 0.0);
+    assert_eq!(sharpness(Some(f64::NAN), 1.0), 0.0);
+
+    assert_eq!(log_score(-1.0, 0.0), f64::NEG_INFINITY);
+    assert_eq!(log_score(f64::NEG_INFINITY, 0.5), f64::NEG_INFINITY);
+    assert_eq!(log_score(-1.0, 1.0), -1.0);
+    assert!(log_score(-1.0, mid) > log_score(-2.0, mid));
+}
+
