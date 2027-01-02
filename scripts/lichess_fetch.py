@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Fetch Lichess Opening Explorer statistics into an offline JSONL cache.
 
+Role: statistics for a given list of FENs / task rows (`plan-adaptive --stats`).
+For a breadth-first automatic expansion of the opening tree into the seeder's
+explorer-format cache (`data/masters_cache.jsonl`), use
+`fetch_lichess_masters_cache.py`. Both call the same public host
+`explorer.lichess.ovh`; `/masters` answered 200 OK without a key (2027-01-02).
+
 One `polywdl.lichess_stats.v1` line per position, appended as it arrives, so
 an interrupted run resumes where it stopped (positions already in the cache
 are skipped). The cache is the input of `polywdl plan-adaptive --stats`.
