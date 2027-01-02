@@ -2,6 +2,19 @@
 
 ## 1.0.0 (unreleased)
 
+- `scripts/auto_frontier.py`: `replace_with_backup` retries a locked master
+  swap (`PermissionError`, `WinError` 5/32/33, `EACCES`/`EBUSY`/`EPERM`) up to
+  8 attempts with 0.25–4 s backoff (`replace_retry`), and `rotate_backup` goes
+  through the same retry. The `.bak` is written first, so a replace that still
+  fails leaves the original master intact. Without this a Windows lock killed
+  the cycle after the merge: the state stayed on the same cycle number, the
+  rerun found every wave row `already_done`, and the loop never advanced.
+- Reach-phase tunnel tasks are deduplicated across anchors: the endgame lane
+  and `tunnels.tasks` carry distinct blocked positions (eight anchors × beam 2
+  used to be 16 duplicate rows for two positions). `min_pieces` also takes the
+  tunnel tasks, so it follows the tunnel past the DAG `max_ply` cap
+  (15 → 14 → … → 12) instead of freezing at the DAG minimum. Tests:
+  `tests/reach_phase.rs`, `scripts/test_auto_frontier.py`.
 - `scripts/run_stockfish_todo.py --max-retries N` (default 3, 0 = off): a row
   whose evaluation raises `TimeoutError`, `EngineTerminatedError` or
   `EngineError` (e.g. right after a laptop sleep) closes the engine, backs off
