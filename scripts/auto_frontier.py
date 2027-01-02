@@ -578,101 +578,90 @@ def ap_error(message):
     raise SystemExit(2)
 
 
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--master", required=True, help="evaluation master JSONL (updated in place)")
-    ap.add_argument("--freq", required=True, help="gm.freq.jsonl from make_freq_table.py")
-    ap.add_argument("--work", required=True, help="scratch directory for this loop")
-    ap.add_argument("--book", required=True, help="Polyglot .bin to rebuild each cycle")
-    ap.add_argument("--bin", default=os.path.join(ROOT, "target", "release", "polywdl"))
-    ap.add_argument("--stockfish", nargs="+", default=["stockfish"])
-    ap.add_argument("--stop-file", default=None, help="touch this file to stop after the current cycle")
-    ap.add_argument("--max-ply", type=int, default=50)
-    ap.add_argument("--endgame-pieces", type=int, default=12)
-    ap.add_argument("--endgame-max-ply", type=int, default=120)
-    ap.add_argument("--endgame-boost", type=float, default=2.0)
-    ap.add_argument("--multipv", type=int, default=5)
-    ap.add_argument("--max-tasks", type=int, default=3000)
-    ap.add_argument("--limit", type=int, default=40, help="starting evaluations per cycle")
-    ap.add_argument("--limit-min", type=int, default=20)
-    ap.add_argument("--limit-max", type=int, default=400)
-    ap.add_argument("--depth", type=int, default=14)
-    ap.add_argument("--threads", type=int, default=2)
-    ap.add_argument("--hash", type=int, default=64)
-    ap.add_argument("--max-cycles", type=int, default=0, help="0 = no cycle cap")
-    ap.add_argument("--max-total-evals", type=int, default=0, help="0 = no evaluation cap")
-    args = ap.parse_args(argv)
-
+    args = parse_args(argv)
+    reach = args.policy == "reach-phase"
     cfg = {
         "max_ply": args.max_ply, "endgame_pieces": args.endgame_pieces,
         "endgame_max_ply": args.endgame_max_ply, "endgame_boost": args.endgame_boost,
         "multipv": args.multipv, "max_tasks": args.max_tasks,
         "max_cycles": args.max_cycles, "max_total_evals": args.max_total_evals,
     }
+    if reach:
+        if args.screen_depth and args.deep_depth <= args.screen_depth:
+            ap_error("--deep-depth must be > --screen-depth")
+        if args.promote_ratio <= 0 or args.promote_ratio > 1:
+            ap_error("--promote-ratio must be in (0, 1]")
+        cfg.update({
+            "freq": args.freq, "screen_depth": args.screen_depth,
+            "deep_depth": args.deep_depth, "promote_ratio": args.promote_ratio,
+            "gap_scale": args.gap_scale, "tunnel_anchors": args.tunnel_anchors,
+            "tunnel_beam": args.tunnel_beam, "tunnel_min_depth": args.tunnel_min_depth,
+            "plan_max_tasks": args.plan_max_tasks,
+            "build_every_new": 200 if args.build_every_new is None else args.build_every_new,
+            "build_every_cycles": 5 if args.build_every_cycles is None else args.build_every_cycles,
+        })
+    else:
+        cfg["build_every_new"] = args.build_every_new or 0
+        cfg["build_every_cycles"] = args.build_every_cycles or 0
     os.makedirs(args.work, exist_ok=True)
     state_path = os.path.join(args.work, "state.json")
-    state = load_state(state_path)
+    state = ensure_state(load_state(state_path))
     if state["limit"] is None:
         state["limit"] = args.limit
 
     def log(msg):
         print(time.strftime("%H:%M:%S"), msg, flush=True)
 
+    reason = None
     while True:
         if args.stop_file and os.path.exists(args.stop_file):
             log("stop file present; exiting")
+            reason = "stop file"
             break
         why = budget_exhausted(state, cfg)
         if why:
             log(f"budget reached: {why}; exiting")
+            reason = why
             break
-
         cycle = state["cycles"] + 1
         wdir = os.path.join(args.work, f"cycle{cycle:04d}")
         os.makedirs(wdir, exist_ok=True)
-        log(f"cycle {cycle}: limit={state['limit']}")
-
-        run(plan_argv(args.bin, args.master, args.freq, wdir, cfg), log)
-        n_tasks = count_lines(os.path.join(wdir, "tasks.jsonl"))
-        if n_tasks == 0:
-            log("frontier empty; exiting")
-            break
-
-        todo = os.path.join(wdir, "todo.jsonl")
-        run([sys.executable, os.path.join(HERE, "frontier_todo.py"),
-             os.path.join(wdir, "tasks.jsonl"), "-o", todo,
-             "--multipv", str(args.multipv), "--min-depth", str(args.depth),
-             "--limit", str(state["limit"])], log)
-
-        wave = os.path.join(wdir, "wave.jsonl")
-        run([sys.executable, os.path.join(HERE, "run_stockfish_todo.py"), todo,
-             "-o", wave, "--engine", *args.stockfish, "--depth", str(args.depth),
-             "--threads", str(args.threads), "--hash", str(args.hash),
-             "--limit", "0"], log)
-        evaluated = count_lines(wave)
-
-        before = count_lines(args.master)
-        merged = os.path.join(wdir, "master.next.jsonl")
-        run([args.bin, "merge-evals", "-o", merged, args.master, wave], log)
-        os.replace(merged, args.master)
-        new_positions = count_lines(args.master) - before
-
-        book_tmp = args.book + ".tmp"
-        run(build_argv(args.bin, args.master, book_tmp, cfg), log)
-        os.replace(book_tmp, args.book)
-
-        state["cycles"] = cycle
-        state["total_evals"] += evaluated
-        state["limit"] = next_limit(state["limit"], new_positions, evaluated,
-                                    args.limit_min, args.limit_max)
+        log(f"cycle {cycle}: limit={state['limit']} policy={args.policy}")
+        if reach:
+            entry = run_reach_cycle(args, cfg, state, cycle, wdir, log)
+            if entry is None:
+                log("frontier empty; exiting")
+                reason = "frontier empty"
+                save_state(state_path, state)
+                break
+        else:
+            out = run_legacy_cycle(args, cfg, state, cycle, wdir, log)
+            if out is None:
+                log("frontier empty; exiting")
+                reason = "frontier empty"
+                save_state(state_path, state)
+                break
+            evaluated, new_positions = out
+            state["cycles"] = cycle
+            state["total_evals"] = state.get("total_evals", 0) + evaluated
+            state["evals_since_build"] = state.get("evals_since_build", 0) + new_positions
+            state["cycles_since_build"] = state.get("cycles_since_build", 0) + 1
+            if build_due(state["evals_since_build"], state["cycles_since_build"],
+                         cfg["build_every_new"], cfg["build_every_cycles"]):
+                mark_built(state, build_book(args, cfg, log, logdir=wdir))
+            state["limit"] = next_limit(state["limit"], new_positions, evaluated,
+                                        args.limit_min, args.limit_max)
+            save_state(state_path, state)
+            log(f"cycle {cycle} done: evaluated={evaluated} new={new_positions} "
+                f"next_limit={state['limit']} total_evals={state['total_evals']}")
+            continue
         save_state(state_path, state)
-        log(f"cycle {cycle} done: evaluated={evaluated} new={new_positions} "
-            f"next_limit={state['limit']} total_evals={state['total_evals']}")
-
+    final_build(args, cfg, state, log, reason or "loop end")
     save_state(state_path, state)
+    log(f"exit: {reason} cycles={state['cycles']} total_evals={state['total_evals']}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
