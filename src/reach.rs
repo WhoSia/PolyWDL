@@ -277,3 +277,53 @@ impl Default for TunnelConfig {
     }
 }
 
+/// Rank of a tunnel path: lower last-step material first, then the shorter
+/// path, then the lexicographically lower key sequence (deterministic).
+fn path_order(a: &[TunnelStep], b: &[TunnelStep]) -> Ordering {
+    let pa = a.last().map_or(0, |s| s.pieces);
+    let pb = b.last().map_or(0, |s| s.pieces);
+    pa.cmp(&pb)
+        .then(a.len().cmp(&b.len()))
+        .then_with(|| a.iter().map(|s| s.key).cmp(b.iter().map(|s| s.key)))
+}
+
+/// One child of a tunnel position: move, weight, capture flag and position.
+struct TunnelChild {
+    capture: bool,
+    weight: u16,
+    mv: u16,
+    child: Position,
+}
+
+/// The kept moves of `pos` ordered capture first, then higher weight (the top
+/// PV), then lower move code; at most `beam` children.
+fn ordered_children(
+    pos: &Position,
+    rec: &EvalRecord,
+    weight: &WeightConfig,
+    beam: usize,
+) -> Vec<TunnelChild> {
+    let outcome = assign_weights(rec.material, &rec.candidates, weight);
+    let mut kids: Vec<TunnelChild> = Vec::new();
+    for m in &outcome.moves {
+        let Ok(child) = pos.apply_polyglot(m.mv) else {
+            continue;
+        };
+        let capture = child.piece_count() < pos.piece_count();
+        kids.push(TunnelChild {
+            capture,
+            weight: m.weight,
+            mv: m.mv,
+            child,
+        });
+    }
+    kids.sort_by(|a, b| {
+        b.capture
+            .cmp(&a.capture)
+            .then(b.weight.cmp(&a.weight))
+            .then(a.mv.cmp(&b.mv))
+    });
+    kids.truncate(beam);
+    kids
+}
+
