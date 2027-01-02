@@ -407,9 +407,9 @@ Use `--consensus` as the standard materialization. It merges every pass of a
 position into one WDL input, so repeated evaluations are not overwritten.
 
 ```
-polywdl history-append EVAL.jsonl --ledger LEDGER.jsonl --source laptop --sf-ver sf_19
+polywdl history-append -o LEDGER.jsonl EVAL.jsonl --source laptop --sf-ver sf_19
 polywdl history-materialize LEDGER.jsonl --consensus -o master_consensus.jsonl --report consensus_report.json
-polywdl build-book master_consensus.jsonl --profile adaptive -o book.bin
+polywdl build-book master_consensus.jsonl --profile adaptive -o book.bin  # add --freq FILE --beta 0.5 for the masters prior
 ```
 
 Add `--freq data/masters_cache.jsonl --beta 0.5` to `build-book` when the
