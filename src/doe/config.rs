@@ -118,6 +118,8 @@ pub struct DoeConfig {
     /// times the priority (0 = off, the default).
     pub endgame_pieces: u32,
     pub endgame_boost: f64,
+    /// Ply cap for positions with at most `endgame_pieces` pieces (0 = same as `max_ply`).
+    pub endgame_max_ply: u32,
 }
 
 impl Default for DoeConfig {
@@ -138,6 +140,7 @@ impl Default for DoeConfig {
             novelty_lambda: 1.0,
             endgame_pieces: 0,
             endgame_boost: 1.0,
+            endgame_max_ply: 0,
         }
     }
 }
@@ -176,6 +179,12 @@ impl DoeConfig {
         }
         if !(0.0..=1.0).contains(&self.freq_alpha) {
             return Err(format!("alpha must be in [0, 1] (got {})", self.freq_alpha));
+        }
+        if self.endgame_max_ply > 400 {
+            return Err(format!(
+                "endgame-max-ply must be 0..=400 (got {})",
+                self.endgame_max_ply
+            ));
         }
         if self.endgame_pieces > 32 {
             return Err(format!(
@@ -233,6 +242,15 @@ impl DoeConfig {
             * self.freq_factor(s)
             * self.novelty_factor(s)
             * self.endgame_factor(s)
+    }
+
+    /// The ply limit rule for this configuration.
+    pub fn ply_rule(&self) -> crate::weighting::PlyRule {
+        crate::weighting::PlyRule {
+            max_ply: self.max_ply,
+            endgame_pieces: self.endgame_pieces,
+            endgame_max_ply: self.endgame_max_ply,
+        }
     }
 
     /// `endgame_boost` for positions with `1..=endgame_pieces` pieces, else 1.

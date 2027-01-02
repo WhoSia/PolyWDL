@@ -88,6 +88,9 @@ pub fn cmd_plan_doe(args: &[String]) -> Result<(), String> {
             "--endgame-pieces" => {
                 cfg.endgame_pieces = crate::parse_opt(args, &mut i, "--endgame-pieces")?
             }
+            "--endgame-max-ply" => {
+                cfg.endgame_max_ply = crate::parse_opt(args, &mut i, "--endgame-max-ply")?
+            }
             "--endgame-boost" => {
                 cfg.endgame_boost = crate::parse_opt(args, &mut i, "--endgame-boost")?
             }

@@ -147,13 +147,13 @@ pub fn expand_with(
             dag.mark_leaf(item.key, true);
             continue;
         };
-        if item.ply >= cfg.max_ply {
+        let fen = Fen::parse(&rec.fen).map_err(|e| format!("stored FEN: {e}"))?;
+        let position = Position::from_fen(&fen);
+        if item.ply >= cfg.ply_rule().cap(position.piece_count()) {
             dag.mark_leaf(item.key, false);
             beyond_max_ply += 1;
             continue;
         }
-        let fen = Fen::parse(&rec.fen).map_err(|e| format!("stored FEN: {e}"))?;
-        let position = Position::from_fen(&fen);
         let outcome = assign_weights(rec.material, &rec.candidates, &cfg.weight);
         let mut edges: Vec<ChildEdge> = Vec::with_capacity(outcome.moves.len());
         for m in &outcome.moves {
@@ -287,12 +287,19 @@ fn pending_items(dag: &mut ReachDag, heap: &mut DoeHeap, cfg: &DoeConfig) -> Vec
     while let Some(item) = heap.pop() {
         // build-book pass 2 never expands a position at max_ply, so evaluating
         // one yields no entry; a node there is not a frontier task.
-        if dag.is_current(&item) && item.ply < cfg.max_ply {
+        let cap = cfg
+            .ply_rule()
+            .cap(dag.nodes.get(&item.key).map_or(0, |n| n.pieces as usize));
+        if dag.is_current(&item) && item.ply < cap {
             items.push(item);
         }
     }
+    let rule = cfg.ply_rule();
     for node in dag.nodes.values() {
-        if node.status == NodeStatus::Leaf && node.no_record && node.ply < cfg.max_ply {
+        if node.status == NodeStatus::Leaf
+            && node.no_record
+            && node.ply < rule.cap(node.pieces as usize)
+        {
             items.push(ReachDag::snapshot(node, cfg, freq_loaded));
         }
     }
