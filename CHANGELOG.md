@@ -2,6 +2,14 @@
 
 ## 1.0.0 (unreleased)
 
+- `scripts/run_stockfish_todo.py --max-retries N` (default 3, 0 = off): a row
+  whose evaluation raises `TimeoutError`, `EngineTerminatedError` or
+  `EngineError` (e.g. right after a laptop sleep) closes the engine, backs off
+  1s/2s/4s, starts a fresh engine with the same Threads/Hash and retries; once
+  N retries are used up the row is logged (`failed <key> after N retries: ...`)
+  and skipped, flushed records stay written and the loop goes on to the next
+  position. `ValueError` still fails the row at once without an engine restart.
+  Tests: `scripts/test_run_stockfish_todo.py`.
 - Reach-phase planning (v1.0): `polywdl plan-lanes EVAL.jsonl [--out PLAN.json]
   [--summary OUT.json]` splits the frontier into three lanes and reports phase
   statistics. `log_r` is `ln` of the book reach (log-sum-exp over the
