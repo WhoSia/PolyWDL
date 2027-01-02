@@ -437,6 +437,95 @@ def run_legacy_cycle(args, cfg, state, cycle, wdir, log):
     return evaluated, new_positions
 
 
+def run_reach_cycle(args, cfg, state, cycle, wdir, log):
+    """One reach-phase cycle; None when the three lanes are all empty."""
+    run(lanes_argv(args.bin, args.master, wdir, cfg), log,
+        os.path.join(wdir, "plan.stdout"))
+    brief = brief_plan(os.path.join(wdir, "plan.summary.json"))
+    if brief:
+        log(brief)
+    with open(os.path.join(wdir, "lanes.json"), encoding="utf-8") as f:
+        plan = json.load(f)
+    summary = plan["summary"]
+    lanes = plan["lanes"]
+    available = {lane: len(lanes.get(lane, [])) for lane in LANES}
+    alloc = allocate_budget(state["limit"], available, LANE_SHARES)
+    if sum(alloc.values()) == 0:
+        update_state_from_plan(state, summary, alloc)
+        return None
+    log("alloc: " + " ".join(f"{l}={alloc[l]}/{available[l]}" for l in LANES))
+    selected = {lane: lanes.get(lane, [])[: alloc[lane]] for lane in LANES}
+    waves = []
+    evaluated = 0
+    promoted = 0
+    for lane in ("opening", "endgame"):
+        if not selected[lane]:
+            continue
+        todo = os.path.join(wdir, f"todo_{lane}.jsonl")
+        write_jsonl(todo, make_todo(selected[lane], LANE_MULTIPV[lane], cfg["deep_depth"]))
+        wave = os.path.join(wdir, f"wave_{lane}.jsonl")
+        evaluated += eval_wave(todo, wave, args.stockfish, cfg["deep_depth"],
+                               args.threads, args.hash, log)
+        if count_lines(wave) > 0:
+            waves.append(wave)
+    mid = selected["middlegame"]
+    if mid:
+        screen_depth, promote_depth = lane_depths(
+            "middlegame", cfg["screen_depth"], cfg["deep_depth"])
+        todo = os.path.join(wdir, "todo_middlegame_screen.jsonl")
+        write_jsonl(todo, make_todo(mid, LANE_MULTIPV["middlegame"], screen_depth))
+        wave = os.path.join(wdir, "wave_middlegame_screen.jsonl")
+        evaluated += eval_wave(todo, wave, args.stockfish, screen_depth,
+                               args.threads, args.hash, log)
+        if count_lines(wave) > 0:
+            waves.append(wave)
+        if promote_depth is not None:
+            chosen = select_promoted(mid, cfg["promote_ratio"])
+            promoted = len(chosen)
+            if chosen:
+                todo = os.path.join(wdir, "todo_middlegame_deep.jsonl")
+                write_jsonl(todo, make_todo(chosen, LANE_MULTIPV["middlegame"], promote_depth))
+                wave = os.path.join(wdir, "wave_middlegame_deep.jsonl")
+                evaluated += eval_wave(todo, wave, args.stockfish, promote_depth,
+                                       args.threads, args.hash, log)
+                if count_lines(wave) > 0:
+                    waves.append(wave)
+            log(f"promote: {promoted}/{len(mid)} middlegame tasks -> depth {promote_depth}")
+    before = count_lines(args.master)
+    new_positions = 0
+    if waves:
+        merged = os.path.join(wdir, "master.next.jsonl")
+        run([args.bin, "merge-evals", "-o", merged, args.master, *waves], log)
+        replace_with_backup(args.master, merged)
+        new_positions = count_lines(args.master) - before
+    state["cycles"] = cycle
+    state["total_evals"] = state.get("total_evals", 0) + evaluated
+    state["promoted"] = state.get("promoted", 0) + promoted
+    state["promoted_last"] = promoted
+    state["evals_since_build"] = state.get("evals_since_build", 0) + new_positions
+    state["cycles_since_build"] = state.get("cycles_since_build", 0) + 1
+    update_state_from_plan(state, summary, alloc)
+    built = False
+    if build_due(state["evals_since_build"], state["cycles_since_build"],
+                 cfg["build_every_new"], cfg["build_every_cycles"]):
+        mark_built(state, build_book(args, cfg, log, logdir=wdir))
+        built = True
+    state["limit"] = next_limit(state["limit"], new_positions, evaluated,
+                                args.limit_min, args.limit_max)
+    entry = {
+        "cycle": cycle, "next_limit": state["limit"], "lane_allocs": dict(alloc),
+        "evaluated": evaluated, "new_positions": new_positions,
+        "promoted": promoted, "built": built,
+        "phase_counts": summary.get("phase_counts", {}),
+        "min_pieces": summary.get("min_pieces"),
+        "tunnels": summary.get("tunnels", {}),
+    }
+    log(f"cycle {cycle} done: evaluated={evaluated} new={new_positions} "
+        f"promoted={promoted} built={built} next_limit={state['limit']} "
+        f"total_evals={state['total_evals']}")
+    return record_cycle(state, entry)
+
+
 
 
 def main(argv=None):
