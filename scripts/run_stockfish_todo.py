@@ -5,6 +5,11 @@ One record per position, appended and flushed, so an interrupted run resumes
 where it stopped, and only with the engine and options recorded in
 `<out>.engine.json`. `cp` and `mate` are written from White's point of view.
 
+A position whose evaluation hits a transient engine failure (`TimeoutError`,
+`EngineTerminatedError`, `EngineError` — e.g. right after a laptop sleep) is
+retried on a freshly started engine up to `--max-retries` times; if it still
+fails the row is skipped and the loop goes on with the next position.
+
 Requires: pip install chess, and a UCI engine.
 """
 
@@ -21,6 +26,10 @@ import chess.polyglot
 import engine_meta
 from uci_records import board_for, evaluate, needed_lines
 
+# An evaluation that hits one of these is retried on a new engine; other errors
+# such as ValueError are final for the row.
+TRANSIENT_ERRORS = (TimeoutError, chess.engine.EngineTerminatedError, chess.engine.EngineError)
+
 
 def start_engine(args):
     """Start the UCI engine and apply the Threads/Hash options."""
@@ -36,6 +45,11 @@ def close_quietly(engine):
         engine.close()
     except Exception:
         pass
+
+
+def retry_delay(retry):
+    """Backoff before retry number `retry` (1-based): 1s, 2s, 4s, ..."""
+    return float(2 ** (retry - 1))
 
 
 def finished_keys(path, rows):
@@ -77,9 +91,13 @@ def parse_args(argv):
     ap.add_argument("--hash", type=int, default=128, help="hash size in MB")
     ap.add_argument("--limit", type=int, default=20, help="positions this run; 0 = all")
     ap.add_argument("--timeout", type=float, default=60.0, help="engine handshake seconds")
+    ap.add_argument("--max-retries", type=int, default=3,
+                    help="restart and retry a row after an engine failure; 0 = no retry")
     args = ap.parse_args(argv)
     if args.limit < 0:
         ap.error("--limit must be >= 0")
+    if args.max_retries < 0:
+        ap.error("--max-retries must be >= 0")
     return args
 
 
@@ -103,14 +121,31 @@ def main(argv=None):
             began = time.monotonic()
             with open(args.out, "a", encoding="utf-8", newline="\n") as out:
                 for row in batch:
-                    try:
-                        depth = max(args.depth or 0, row["min_depth"])
-                        record = evaluate(
-                            engine, board_for(row), row, chess.engine.Limit(depth=depth)
-                        )
-                    except ValueError as err:
+                    depth = max(args.depth or 0, row["min_depth"])
+                    limit = chess.engine.Limit(depth=depth)
+                    record, retry = None, 0
+                    while True:
+                        try:
+                            record = evaluate(engine, board_for(row), row, limit)
+                            break
+                        except ValueError as err:
+                            print(f"failed {row['key']}: {err}", file=sys.stderr)
+                            break
+                        except TRANSIENT_ERRORS as err:
+                            close_quietly(engine)
+                            if retry >= args.max_retries:
+                                print(
+                                    f"failed {row['key']} after {args.max_retries} "
+                                    f"retries: {err}",
+                                    file=sys.stderr,
+                                )
+                                engine = start_engine(args)  # fresh engine for the next row
+                                break
+                            retry += 1
+                            time.sleep(retry_delay(retry))
+                            engine = start_engine(args)
+                    if record is None:
                         failed += 1
-                        print(f"failed {row['key']}: {err}", file=sys.stderr)
                         continue
                     out.write(json.dumps(record, separators=(",", ":")) + "\n")
                     out.flush()
