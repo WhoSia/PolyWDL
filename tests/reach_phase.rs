@@ -188,3 +188,32 @@ fn cli_plan_lanes_writes_lanes_tunnels_and_the_phase_summary() {
     assert!(summary_text.contains("\"tunnels\":{\"anchors\":3,\"reached\":3,\"tasks\":0}"));
 }
 
+#[test]
+fn cli_plan_lanes_rejects_bad_options() {
+    let dir = temp_dir("plan_lanes_bad");
+    let master = dir.join("master.jsonl");
+    write_line_evals(&master, 30);
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_polywdl"))
+            .arg("plan-lanes")
+            .arg(&master)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&["--tunnel-beam", "0"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--tunnel-beam"));
+    let out = run(&["--gap-scale", "0"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--gap-scale"));
+    let out = run(&["--mode", "doe", "--freq", "x.jsonl"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--freq needs --mode freq-novelty"));
+    let out = run(&["--bogus"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown argument '--bogus'"));
+}
+
+// ---- reach core: log reach, gap/sharpness, phases, tunnel, plan_lanes ----
+
