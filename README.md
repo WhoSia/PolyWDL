@@ -257,6 +257,7 @@ results.
 | v0.11 | adaptive width/depth from Lichess statistics (`plan-adaptive`, `--profile adaptive`), append-only `eval_history.jsonl` (`history-append`, `history-materialize`), classical opening coverage gate | [ADAPTIVE_LICHESS_STAT_V1.md](docs/ADAPTIVE_LICHESS_STAT_V1.md) |
 | v0.11 | ChessBase-style child evaluation scripts: candidate tree, single-PV child values, masters cache, per-move checklist | [CHESSBASE_CHILD_EVAL_DESIGN.md](docs/CHESSBASE_CHILD_EVAL_DESIGN.md), [OPENING_CANDIDATE_CONTRACTS.md](docs/OPENING_CANDIDATE_CONTRACTS.md) |
 | v0.11 | Lichess cloud-eval lookups, eval dump stream filter, adaptive-v2 depth policy | [LICHESS_CLOUD_EVAL.md](docs/LICHESS_CLOUD_EVAL.md) |
+| v0.11 | PolyWDL@home: $0 contributor shards (24 h lease), commit-reveal bundle, deterministic 2 % spot-check, opt-in leaderboard — specification only | [POLYWDL_AT_HOME_SPEC.md](docs/POLYWDL_AT_HOME_SPEC.md) |
 
 Per-version history and measurements are in [CHANGELOG.md](CHANGELOG.md),
 [DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md),
