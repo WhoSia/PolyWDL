@@ -82,12 +82,12 @@ fn bad_priors_stop_the_build_only_when_priors_are_read() {
 }
 
 #[test]
-fn the_json_reader_keeps_null_and_rejects_floats_and_extra_text() {
+fn the_json_reader_keeps_null_floats_and_rejects_extra_text() {
     assert_eq!(
-        Json::parse("[null,-3]").unwrap(),
-        Json::Arr(vec![Json::Null, Json::Int(-3)])
+        Json::parse("[null,-3,1.5]").unwrap(),
+        Json::Arr(vec![Json::Null, Json::Int(-3), Json::Float(1.5)])
     );
-    for bad in ["1.5", "{} x", "[1,]", "{\"a\":1,}", &"[".repeat(40)] {
+    for bad in ["{} x", "[1,]", "{\"a\":1,}", &"[".repeat(40)] {
         assert!(Json::parse(bad).is_err(), "{bad}");
     }
 }
