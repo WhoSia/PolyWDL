@@ -106,10 +106,11 @@ def tablebase_best(board, fetch):
 
     Contract (doc section 1): the tablebase reports the outcome for the side to
     move ("category"), and each move's category for the side that moves next.
-    - win / cursed-win: keep the moves that leave the opponent lost
-      (loss / blessed-loss); among them keep the smallest |dtz|.
-    - draw: keep the moves that keep the draw.
-    - loss / blessed-loss: keep the moves with the largest |dtz| (longest defence).
+    Always at most one move. Ties break on the lower UCI string.
+    - win / cursed-win: a move that leaves the opponent lost (loss / blessed-loss),
+      the one with the smallest |dtz|.
+    - draw: a move that keeps the draw.
+    - loss / blessed-loss: the move with the largest |dtz| (longest defence).
     Returns None when the position is not in the tablebase or is too large.
     """
     if len(board.piece_map()) > TB_MAX_PIECES:
@@ -122,15 +123,12 @@ def tablebase_best(board, fetch):
     moves = data["moves"]
     if cat in ("win", "cursed-win"):
         good = [m for m in moves if m.get("category") in ("loss", "blessed-loss")]
-        good.sort(key=lambda m: abs(m.get("dtz", 0)) or 10**9)
-        best = good[:1]
+        best = sorted(good, key=lambda m: (abs(m.get("dtz", 0)) or 10**9, m["uci"]))[:1]
     elif cat == "draw":
-        best = [m for m in moves if m.get("category") == "draw"]
+        draws = [m for m in moves if m.get("category") == "draw"]
+        best = sorted(draws, key=lambda m: m["uci"])[:1]
     elif cat in ("loss", "blessed-loss"):
-        if not moves:
-            return None
-        top = max(abs(m.get("dtz", 0)) for m in moves)
-        best = [m for m in moves if abs(m.get("dtz", 0)) == top]
+        best = sorted(moves, key=lambda m: (-abs(m.get("dtz", 0)), m["uci"]))[:1]
     else:
         return None
     return [m["uci"] for m in best] or None
