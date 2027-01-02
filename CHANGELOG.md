@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.11.0] - 2027-01-02
+
+Adaptive width/depth from real-game statistics, an append-only evaluation
+ledger, and the classical opening coverage gate. Source and tooling milestone:
+no `.bin` asset is attached; the existing books above stay as they are.
+
+- **Adaptive plan** — `polywdl plan-adaptive TASKS.jsonl --stats STATS.jsonl -o TODO.jsonl`
+  reads an offline Lichess Opening Explorer cache (`scripts/lichess_fetch.py`,
+  `polywdl.lichess_stats.v1`) and plans every task: `P_reach = total/root_total`,
+  `Ambiguity = 1 - max_share`, `VOI = P_reach * Ambiguity`; MultiPV by width
+  class (core 4..8, main 2..5, rare 2, exact 1; early `ply <= 16` never below
+  4), depth 10..20 from the VOI ladder; todo rows carry `multipv` and `min_depth`
+  for `run_stockfish_todo.py` (which now honours a row's own `depth` too).
+  Profile `profiles/adaptive_profiles.json` (`adaptive-v1`), embedded in the
+  binary. See `docs/ADAPTIVE_LICHESS_STAT_V1.md`.
+- **No fixed top-k cap** — new build profile `--profile adaptive` (full
+  sigmoid): `top_k` none, `cutoff_delta_u 100`, `cutoff_delta_cp 10000`,
+  `multipv 0` = **every PV line of a record kept** (the old code silently cut
+  records to `--multipv`, default 5), `max_ply 50`. `tier-s`/`tier-m`/`tier-l`
+  stay for reproduction only. Phase rules: opening/middlegame keeps the whole
+  sigmoid distribution (u16 ratio compression), `pieces <= 7` is an `exact`
+  single move (tablebase), `pieces == 8` is the bridge band.
+- **Eval history ledger** — `polywdl history-append -o LEDGER IN...` appends
+  every evaluation pass (`schema polywdl.history.v1`: key, fen, depth, knodes,
+  sf_ver, source, ts, multipv, pvs) without overwriting; identical passes
+  (fingerprint) collapse, anything else is kept, server and laptop ledgers
+  merge losslessly. `polywdl history-materialize LEDGER -o OUT.jsonl --report R.json`
+  selects the strongest pass per key and reports multi-pass agreement and cp
+  spread; `--consensus` averages passes per move weighted by `depth^2 * knodes`.
+- **Classical opening coverage gate** — `scripts/check_classical_coverage.py`
+  walks `fixtures/classical_lines.tsv` (30 lines: Najdorf 6. Bg5/Be3/Be2/f3/h3,
+  Dragon, Ruy Lopez, Italian, Scotch, Four Knights, Vienna, Caro-Kann, French,
+  Scandinavian, Pirc, Modern, Alekhine, QGD/QGA/Slav, Dutch, Queen's Indian,
+  King's Indian, Nimzo-Indian, English, Reti, King's Fianchetto, Nimzo-Larsen,
+  Bird, London) through a book; `--evals` classifies each miss as
+  `rebuild_recoverable` or `needs_eval`. Measured on the 2027-01-02 assets:
+  WAVE 66 `tier-s` 0/30 lines covered, laptop rolling 5/30.
+- **auto_frontier lock** — `--work/.auto_frontier.lock` (PID, live check on
+  POSIX and Windows) makes a second loop on the same work directory exit 2;
+  a stale lock of a dead process is replaced.
+- Tests: `tests/adaptive_plan.rs`, `tests/eval_history.rs`,
+  `scripts/test_check_classical_coverage.py` (incl. a tier-s vs adaptive build
+  gate on `fixtures/najdorf_eval.jsonl`), lock tests in
+  `scripts/test_auto_frontier.py`, row-depth test in
+  `scripts/test_run_stockfish_todo.py`; the legacy summary hash guard now masks
+  the crate version.
+
 ## [0.10.0] - 2027-01-02
 
 Source and tooling milestone. No `.bin` asset is attached to this release:
