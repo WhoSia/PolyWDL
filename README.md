@@ -199,6 +199,7 @@ the v0.2 two-pass streaming builder, its manifest and verification results.
 | v0.9.8 | `book-inspect` | [CHANGELOG.md](CHANGELOG.md) |
 | v0.9.9 | worker profiles, laptop helper, deep-40/deep-50 expansion | [WORKER_PROFILES_V0_9_9.md](docs/WORKER_PROFILES_V0_9_9.md), [DEEP_EXPANSION_V0_9_9.md](docs/DEEP_EXPANSION_V0_9_9.md) |
 | v1.0 | `plan-doe --mode freq-novelty` (frequency + novelty frontier) | [FREQ_NOVELTY_V1_0.md](docs/FREQ_NOVELTY_V1_0.md) |
+| v1.0 | `plan-lanes`: reach-phase lanes (log reach, sharpness, phases, endgame tunnel) and `auto_frontier.py --policy reach-phase` | [REACH_PHASE_V1_0.md](docs/REACH_PHASE_V1_0.md) |
 
 Per-version history and measurements are in [CHANGELOG.md](CHANGELOG.md),
 [DOE_DAG_V09_BENCHMARK.md](docs/DOE_DAG_V09_BENCHMARK.md),
@@ -217,6 +218,17 @@ polywdl plan-doe evals.jsonl --profile tier-s --max-ply 50 --max-evals 500 \
 # same, weighted by real-game frequency + novelty
 polywdl plan-doe evals.jsonl --profile tier-s --mode freq-novelty --freq gm.freq.jsonl \
     --tasks tasks50.jsonl --summary plan50.json
+```
+
+```sh
+# reach-phase lanes (opening / middlegame / endgame tunnel) + phase statistics
+polywdl plan-lanes evals.jsonl --mode freq-novelty --freq gm.freq.jsonl \
+    --max-ply 50 --endgame-pieces 12 --endgame-max-ply 120 --endgame-boost 2.0 \
+    --out lanes.json --summary lanes.summary.json
+# self-driving loop over the three lanes (successive halving, master.bak, build policy)
+python3 scripts/auto_frontier.py --policy reach-phase --master master.jsonl \
+    --freq gm.freq.jsonl --work work_reach --book book.bin --stockfish stockfish \
+    --limit 40 --screen-depth 10 --deep-depth 16 --promote-ratio 0.2
 ```
 
 ## Honest limits
@@ -257,6 +269,9 @@ src/main.rs           polywdl CLI
 src/doe/              v0.9 DOE planner: config, heap, dag, evalmap, expand, report, tier
 src/doe/freq.rs       v1.0 real-game frequency table for --mode freq-novelty
 src/cli_doe.rs        polywdl plan-doe / tiers CLI
+src/reach.rs          v1.0 reach-phase: log reach, sharpness, phases, endgame tunnel
+src/reach_json.rs     plan-lanes plan/summary JSON (polywdl.lanes.v1)
+src/cli_lanes.rs      polywdl plan-lanes CLI
 profiles/tier_profiles.json      Tier S/M/L presets (polywdl.tiers.v1)
 profiles/worker_profiles.json    worker routes server/laptop/both (polywdl.workers.v1)
 profiles/deep_profiles.json      deep-40/deep-50 recipes (polywdl.deep_profiles.v1)
@@ -266,6 +281,7 @@ scripts/bench_vs_gmopenings.py   head-to-head benchmark against GMopenings.bin
 scripts/make_freq_table.py       Polyglot book / Lichess explorer cache -> freq JSONL
 scripts/run_laptop_worker.ps1    dry-run-first laptop lease helper
 scripts/frontier_todo.py         plan-doe --tasks rows -> stockfish todo rows
+scripts/auto_frontier.py         self-driving plan-evaluate-merge-build loop (legacy / reach-phase)
 scripts/verify_shard.py          shard verifier (grid contributors)
 scripts/verify_status.py         status JSON vs .bin (bytes, sha256, positions, entries)
 data/server_deep50_status.json   server deep-50 WAVE 66 status
@@ -285,6 +301,7 @@ python3 scripts/test_audit_book.py
 python3 scripts/test_bench_vs_gmopenings.py
 python3 scripts/test_make_freq_table.py
 python3 scripts/test_verify_status.py
+python3 scripts/test_reach_phase.py
 ```
 
 ## v0.9.8: check, merge, and join
