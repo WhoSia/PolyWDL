@@ -539,6 +539,12 @@ fn parse_build_flag(
         "--freq" => {
             cfg.popularity = Some(popularity::Popularity::load(next_arg(args, i)?)?);
         }
+        "--score-space" => {
+            cfg.weight.score_space = polywdl::weighting::ScoreSpace::parse(next_arg(args, i)?)?;
+        }
+        "--tb7-override" => {
+            cfg.tb7_override = Some(polywdl::tb7_override::load_file(next_arg(args, i)?)?);
+        }
         "--quant-sum" => cfg.weight.quant_sum = parse_opt(args, i, "--quant-sum")?,
         "--top-k" => cfg.weight.top_k = Some(parse_opt(args, i, "--top-k")?),
         "--multipv" => cfg.multipv = parse_opt(args, i, "--multipv")?,
