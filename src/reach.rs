@@ -465,3 +465,93 @@ fn blocked_result(
     (path, tasks)
 }
 
+/// Where a lane task came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskSource {
+    Frontier,
+    Tunnel,
+    Shallow,
+}
+
+impl TaskSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            TaskSource::Frontier => "frontier",
+            TaskSource::Tunnel => "tunnel",
+            TaskSource::Shallow => "shallow",
+        }
+    }
+}
+
+/// One planned evaluation task of a lane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneTask {
+    pub key: u64,
+    pub fen: String,
+    pub ply: u32,
+    pub pieces: u32,
+    pub phase: Phase,
+    pub source: TaskSource,
+    /// `ln R` of the task position (book reach in log space).
+    pub log_r: f64,
+    /// WDL `u` gap of the parent position (the decision that led here).
+    pub gap_u: Option<f64>,
+    /// `1 / (1 + gap_u / gap_scale)` of the parent (0 when forced).
+    pub sharpness: f64,
+    /// `log_r + ln(sharpness)` — the reach x sharpness priority.
+    pub score: f64,
+    /// The `plan-doe` priority (frequency/novelty weighted when enabled).
+    pub priority: f64,
+    /// Tunnel anchor of a tunnel/shallow task.
+    pub anchor_key: Option<u64>,
+}
+
+/// Tuning of a `plan_lanes` run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneConfig {
+    /// Material threshold of the endgame phase / tunnel goal.
+    pub endgame_pieces: u32,
+    pub gap_scale: f64,
+    /// Highest-reach middlegame nodes to tunnel from.
+    pub tunnel_anchors: usize,
+    pub tunnel_beam: usize,
+    pub tunnel_min_depth: i32,
+    pub tunnel_max_steps: usize,
+    /// Cap on tunnel tasks over all anchors (`0` = no cap).
+    pub tunnel_max_tasks: usize,
+    /// Most tasks kept in each lane list.
+    pub max_tasks: usize,
+}
+
+impl Default for LaneConfig {
+    fn default() -> Self {
+        Self {
+            endgame_pieces: DEFAULT_ENDGAME_PIECES,
+            gap_scale: DEFAULT_GAP_SCALE,
+            tunnel_anchors: DEFAULT_TUNNEL_ANCHORS,
+            tunnel_beam: DEFAULT_TUNNEL_BEAM,
+            tunnel_min_depth: 0,
+            tunnel_max_steps: DEFAULT_TUNNEL_MAX_STEPS,
+            tunnel_max_tasks: 0,
+            max_tasks: DEFAULT_MAX_TASKS,
+        }
+    }
+}
+
+/// The three task lanes, the tunnels and the phase statistics.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanePlan {
+    pub opening: Vec<LaneTask>,
+    pub middlegame: Vec<LaneTask>,
+    pub endgame: Vec<LaneTask>,
+    pub tunnels: Vec<Tunnel>,
+    pub phase_counts: PhaseCounts,
+    pub min_pieces: u32,
+    pub max_ply_seen: u32,
+    pub nodes: usize,
+    pub evaluated: usize,
+    pub pending_tasks: usize,
+    pub anchors: usize,
+    pub tunnels_reached: usize,
+}
+
