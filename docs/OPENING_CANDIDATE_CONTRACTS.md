@@ -1,8 +1,8 @@
 # Opening candidate contracts
 
-Status: branch `feat/chessbase-child-eval`. These are the data contracts
-between the candidate seeder, the Lichess data fetcher and the child evaluator.
-Read with `docs/CHESSBASE_CHILD_EVAL_DESIGN.md`.
+Status: merged into `main` (v0.11.0). These are the data contracts
+between the candidate seeder, the Lichess data fetchers and the child
+evaluator. Read with `docs/CHESSBASE_CHILD_EVAL_DESIGN.md`.
 
 ## 1. Tablebase contract (positions of at most 7 pieces)
 
@@ -72,6 +72,19 @@ documented explorer response shape. It is not a recorded live response.
   by the next run.
 - `--max-requests` caps one run.
 
-Not verified: the exact rate limit of the public explorer, and whether a token
-is needed for bulk use. The default delay is conservative, but the first live
-run should watch for 429 responses and lower the request rate if they appear.
+Not verified: the exact rate limit of the public explorer for bulk use. The
+host and the key-less `/masters` GET were verified live on 2027-01-02
+(`200 OK`, 144 positions fetched by Q522); `/lichess` returned 401 on that
+network, so the script counts the HTTP error as a failed request and goes on.
+The default delay is conservative, but the first bulk run should still watch
+for 429 responses and lower the request rate if they appear.
+
+## 4. Two Lichess fetchers
+
+- `scripts/lichess_fetch.py`: statistics for a given list of FENs / task rows,
+  written as `polywdl.lichess_stats.v1` for `polywdl plan-adaptive --stats`.
+- `scripts/fetch_lichess_masters_cache.py`: breadth-first automatic expansion
+  of the opening tree from `--roots`, written as the explorer-format
+  `data/masters_cache.jsonl` that `seed_opening_candidates.py` reads.
+
+Both use the public host `https://explorer.lichess.ovh` and need no account.
