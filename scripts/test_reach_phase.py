@@ -350,3 +350,57 @@ class ReachPhaseEndToEndTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
+    def test_three_cycles_ran_and_every_lane_was_filled_each_cycle(self):
+        self.assertEqual(self.proc.returncode, 0, self.proc.stderr[-2000:])
+        self.assertEqual(self.state["cycles"], 3)
+        self.assertEqual(len(self.state["cycle_history"]), 3)
+        limit = self.limit
+        for entry in self.state["cycle_history"]:
+            alloc = entry["lane_allocs"]
+            self.assertEqual(set(alloc), set(af.LANES))
+            self.assertTrue(all(n > 0 for n in alloc.values()), alloc)
+            self.assertLessEqual(sum(alloc.values()), limit)
+            limit = entry["next_limit"]
+
+    def test_cycle_allocations_follow_the_share_and_respect_the_limit(self):
+        first = self.state["cycle_history"][0]
+        self.assertEqual(first["lane_allocs"], {"opening": 7, "middlegame": 3, "endgame": 2})
+        self.assertEqual([e["lane_allocs"] for e in self.state["cycle_history"]],
+                         [{"opening": 7, "middlegame": 3, "endgame": 2},
+                          {"opening": 12, "middlegame": 5, "endgame": 3},
+                          {"opening": 16, "middlegame": 6, "endgame": 4}])
+        for entry in self.state["cycle_history"]:
+            self.assertGreater(entry["evaluated"], sum(entry["lane_allocs"].values()))  # + promotions
+
+    def test_state_reports_the_layers_phase_statistics(self):
+        self.assertEqual(set(self.state["phase_counts"]), set(af.LANES))
+        self.assertTrue(all(v > 0 for v in self.state["phase_counts"].values()))
+        self.assertEqual(self.state["min_pieces"], 11)
+        self.assertEqual(self.state["max_ply_seen"], 47)
+        self.assertEqual(self.state["lane_allocs"], {"opening": 16, "middlegame": 6, "endgame": 4})
+        self.assertGreaterEqual(self.state["promoted"], 1)
+        self.assertEqual(self.state["promoted"], sum(e["promoted"] for e in self.state["cycle_history"]))
+
+    def test_screen_then_promote_uses_two_depths_and_the_deep_record_wins(self):
+        c1 = os.path.join(self.work, "cycle0001")
+        screen_wave = os.path.join(c1, "wave_middlegame_screen.jsonl")
+        deep_wave = os.path.join(c1, "wave_middlegame_deep.jsonl")
+        self.assertTrue(os.path.exists(screen_wave) and os.path.exists(deep_wave))
+        with open(screen_wave + ".engine.json") as f:
+            ident = json.load(f)["identity"]
+        self.assertEqual((ident["depth"], ident["multipv"]), ([10], [3]))
+        with open(deep_wave + ".engine.json") as f:
+            ident = json.load(f)["identity"]
+        self.assertEqual((ident["depth"], ident["multipv"]), ([16], [3]))
+        mid_tasks = [json.loads(l) for l in open(os.path.join(c1, "todo_middlegame_screen.jsonl"))]
+        deep_tasks = [json.loads(l) for l in open(os.path.join(c1, "todo_middlegame_deep.jsonl"))]
+        self.assertEqual(len(mid_tasks), 3)
+        self.assertEqual(len(deep_tasks), af.promote_count(len(mid_tasks), 0.2))
+        self.assertTrue(all(row["min_depth"] == 10 and row["multipv"] == 3 for row in mid_tasks))
+        self.assertTrue(all(row["min_depth"] == 16 and row["multipv"] == 3 for row in deep_tasks))
+        promoted_fens = {row["fen"] for row in deep_tasks}
+        self.assertTrue(promoted_fens <= {row["fen"] for row in mid_tasks})
+        depths = records_by_fen(self.master)
+        for fen in promoted_fens:
+            self.assertEqual(depths[fen], 16, "the deep promotion replaces the screen record")
+
