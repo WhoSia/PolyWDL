@@ -3,7 +3,8 @@
 
 Pure policy with no engine calls. Inputs per position: centipawn scores of the
 legal candidate moves, best first, and optionally the Masters game counts per move.
-Not wired into any CLI yet: this base has no plan-adaptive command.
+Reference policy only. Scheduling uses the Rust `plan-adaptive` command (adaptive-v1,
+VOI depth ladder, `profiles/adaptive_profiles.json`); this file is not called by it.
 """
 
 import argparse
