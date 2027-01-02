@@ -15,8 +15,8 @@ retried by the next run.
 
 Rate limits: --delay seconds before every request; HTTP 429 honours
 Retry-After, otherwise exponential backoff; 5xx and network errors back off
-too. The endpoint and the exact limits are not verified offline; see the
-design doc, section 10.
+too. The endpoint and the exact limits are not verified offline; see
+docs/OPENING_CANDIDATE_CONTRACTS.md, section 3.
 
 Network access is behind `fetch(url) -> (status, body_bytes, headers)`, so
 the tests run without the network. Standard library plus python-chess.
