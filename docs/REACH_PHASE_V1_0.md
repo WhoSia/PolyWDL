@@ -75,7 +75,9 @@ child was sharp or forced.
 | `middlegame` | otherwise |
 
 The summary counts every unique DAG node by phase (`phase_counts`), and
-reports `min_pieces` and `max_ply_seen`.
+reports `min_pieces` and `max_ply_seen`. `min_pieces` also takes the tunnel
+tasks, which lie past the DAG's `max_ply` cap, so it keeps moving (15 → 14 →
+… → 12) as the tunnel walks down to the endgame.
 
 ### Endgame tunnel
 
@@ -92,7 +94,10 @@ first:
 4. A position **not in the master** stops its path. A position whose record is
    shallower than `--tunnel-min-depth` also stops (reason `shallow`: a
    re-evaluation candidate). The deepest blocked positions, at most `beam`,
-   become the tunnel `tasks`.
+   become the tunnel `tasks`. Anchors share paths, so a blocked position that
+   another anchor's tunnel already emitted is kept once: the endgame lane and
+   `tunnels.tasks` count distinct positions, and one cycle walks one ply
+   further along each of them.
 5. Positions already in the master are walked through (`in_master`), never
    re-tasked unless shallow.
 
@@ -171,7 +176,9 @@ deep depth. `--screen-depth 0` is the single depth mode: every lane at
 - **`master.bak`** — before `master` is replaced, the current master is
   copied to `master.bak` (one rolling backup). A staged merge shorter than the
   master is refused (a merge only adds or replaces records), and the backup
-  is restored if the replace fails.
+  is restored if the replace fails. A Windows lock on the file (`WinError`
+  5/32/33, `EACCES`/`EBUSY`/`EPERM`) is retried up to 8 times with
+  0.25–4 s backoff (`replace_retry`) instead of ending the loop.
 - **Build policy** — `--build-every-new` (default 200 new positions) and
   `--build-every-cycles` (default 5) avoid a full `build-book` every cycle.
   When the loop stops (stop file, cycle cap, evaluation budget, empty
@@ -186,9 +193,9 @@ Alongside `cycles`, `total_evals` and `limit`:
 | Key | Meaning |
 |---|---|
 | `phase_counts` | DAG nodes by phase of the last plan |
-| `min_pieces`, `max_ply_seen` | material / depth bounds seen by the last plan |
+| `min_pieces`, `max_ply_seen` | lightest material (DAG nodes + tunnel tasks) / depth bound of the last plan |
 | `lane_allocs`, `lane_counts` | tasks granted per lane / available per lane |
-| `tunnels` | anchors, reached, tasks of the last plan |
+| `tunnels` | anchors, reached, distinct tunnel tasks of the last plan |
 | `promoted`, `promoted_last` | cumulative / last-cycle promoted middlegame tasks |
 | `last_build_evals` | master positions at the last `build-book` |
 | `evals_since_build`, `cycles_since_build` | build counters |
