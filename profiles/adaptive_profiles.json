@@ -14,6 +14,13 @@
       "core_multipv": 8,
       "main_multipv": 5,
       "rare_multipv": 2,
+      "exact_pieces": 7,
+      "bridge_pieces": 8,
+      "phases": {
+        "opening_middlegame": "full WDL sigmoid distribution: no top-k cut, every evaluated line kept, compressed only by the u16 weight ratio (target GMopenings-class scale, about 10 MB / 650k entries)",
+        "endgame_exact": "pieces <= exact_pieces: the answer is known - one optimal move from the tablebase (W/D/L, shortest DTZ), no engine search",
+        "bridge": "pieces == bridge_pieces: search capture and forcing moves that reach the <= exact_pieces tablebase first, verify with a single-PV engine eval"
+      },
       "candidate_policy": {
         "note": "ChessBase-style candidate generation: never rely on one MultiPV pass alone",
         "full_seed_ply": 4,

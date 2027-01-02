@@ -203,6 +203,10 @@ pub struct AdaptiveProfile {
     pub core_multipv: usize,
     pub main_multipv: usize,
     pub rare_multipv: usize,
+    /// Pieces at or below which the tablebase answer replaces the search.
+    pub exact_pieces: u32,
+    /// Pieces of the bridge band: force a capture down to `exact_pieces`.
+    pub bridge_pieces: u32,
     pub depth_tiers: Vec<DepthTier>,
 }
 
@@ -281,6 +285,8 @@ impl AdaptiveProfile {
             core_multipv: json_fields::int(map, "core_multipv")? as usize,
             main_multipv: json_fields::int(map, "main_multipv")? as usize,
             rare_multipv: json_fields::int(map, "rare_multipv")? as usize,
+            exact_pieces: json_fields::int(map, "exact_pieces")? as u32,
+            bridge_pieces: json_fields::int(map, "bridge_pieces")? as u32,
             depth_tiers: parse_tiers(map)?,
         };
         profile.validate()?;
@@ -302,6 +308,9 @@ impl AdaptiveProfile {
         }
         if self.main_multipv > self.core_multipv {
             return Err("main_multipv must be <= core_multipv".to_string());
+        }
+        if self.bridge_pieces <= self.exact_pieces {
+            return Err("bridge_pieces must be > exact_pieces".to_string());
         }
         Ok(())
     }
@@ -329,6 +338,8 @@ pub enum WidthClass {
     Main,
     /// Rare, forced or never-seen position.
     Rare,
+    /// Endgame inside the tablebase: one exact move, no engine search.
+    Exact,
 }
 
 impl WidthClass {
@@ -337,6 +348,7 @@ impl WidthClass {
             WidthClass::Core => "core",
             WidthClass::Main => "main",
             WidthClass::Rare => "rare",
+            WidthClass::Exact => "exact",
         }
     }
 }
@@ -347,6 +359,10 @@ pub struct Plan {
     pub class: WidthClass,
     pub depth: u32,
     pub multipv: usize,
+    /// Pieces <= `exact_pieces`: the tablebase gives ONE optimal move.
+    pub exact: bool,
+    /// Pieces == `bridge_pieces`: prefer moves that force a capture to the tablebase.
+    pub bridge: bool,
     pub voi: f64,
     pub p_reach: f64,
     pub total: u64,
@@ -370,6 +386,7 @@ pub struct Plan {
 pub fn plan_position(
     profile: &AdaptiveProfile,
     ply: u32,
+    pieces: u32,
     stats: Option<&StatsRecord>,
     root_total: u64,
 ) -> Plan {
@@ -395,8 +412,12 @@ pub fn plan_position(
     };
     let voi = p_reach * ambiguity;
 
+    let exact = pieces <= profile.exact_pieces;
+    let bridge = pieces == profile.bridge_pieces;
     let early = ply <= profile.core_ply;
-    let class = if early {
+    let class = if exact {
+        WidthClass::Exact
+    } else if early {
         WidthClass::Core
     } else if total == 0 || p_reach < profile.reach_low {
         WidthClass::Rare
@@ -416,12 +437,15 @@ pub fn plan_position(
         }
         WidthClass::Main => (k_practical + 1).clamp(2, profile.main_multipv),
         WidthClass::Rare => profile.rare_multipv,
+        WidthClass::Exact => 1,
     };
 
     Plan {
         class,
-        depth: profile.depth_for(voi),
+        depth: if exact { 0 } else { profile.depth_for(voi) },
         multipv,
+        exact,
+        bridge,
         voi,
         p_reach,
         total,
@@ -526,14 +550,14 @@ mod tests {
                 ("g7g6", 40_000),
             ],
         );
-        let plan = plan_position(&p, 1, Some(&after_e4), 2_997_412);
+        let plan = plan_position(&p, 1, 30, Some(&after_e4), 2_997_412);
         assert_eq!(plan.class, WidthClass::Core);
         assert_eq!(plan.k_practical, 7);
         assert_eq!(plan.multipv, 8);
         assert_eq!(plan.depth, 20);
 
         // A position the cache never saw still gets the early floor, not 2.
-        let unseen = plan_position(&p, 8, None, 2_997_412);
+        let unseen = plan_position(&p, 8, 30, None, 2_997_412);
         assert_eq!(unseen.class, WidthClass::Core);
         assert_eq!((unseen.multipv, unseen.depth), (4, 10));
     }
@@ -558,7 +582,7 @@ mod tests {
                 ("f1d3", 1_621),
             ],
         );
-        let plan = plan_position(&p, 10, Some(&najdorf), 2_997_412);
+        let plan = plan_position(&p, 10, 24, Some(&najdorf), 2_997_412);
         assert_eq!(plan.class, WidthClass::Core);
         assert_eq!(plan.k_practical, 10);
         assert_eq!(plan.multipv, 8);
@@ -575,7 +599,7 @@ mod tests {
             &[("b5a4", 112_756), ("b5c6", 10_780), ("b5c4", 51)],
         );
         // ply 10 is still core width, and the floor keeps 4 lines (not 2).
-        let early = plan_position(&p, 10, Some(&ruy), 2_997_412);
+        let early = plan_position(&p, 10, 28, Some(&ruy), 2_997_412);
         assert_eq!(early.class, WidthClass::Core);
         assert_eq!(early.multipv, 4);
         // The same shape past the core ply, with middling reach, is main.
@@ -588,7 +612,7 @@ mod tests {
                 ("d2d3", 100),
             ],
         );
-        let main = plan_position(&p, 24, Some(&mid), 2_997_412);
+        let main = plan_position(&p, 24, 20, Some(&mid), 2_997_412);
         assert_eq!(main.class, WidthClass::Main);
         assert_eq!(main.multipv, 5);
         assert_eq!(main.k_practical, 4);
@@ -596,12 +620,29 @@ mod tests {
         assert!((main.voi - 0.00107).abs() < 1e-5);
         // One practical move beyond the core ply is rare: two lines, depth 10.
         let forced = stats(11_884, &[("e7e5", 11_740), ("e7e6", 100), ("g7g6", 40)]);
-        let rare = plan_position(&p, 20, Some(&forced), 2_997_412);
+        let rare = plan_position(&p, 20, 16, Some(&forced), 2_997_412);
         assert_eq!(rare.class, WidthClass::Rare);
         assert_eq!((rare.multipv, rare.depth), (2, 10));
         // Unseen beyond the core ply: rare too, zero value.
-        let unseen = plan_position(&p, 30, None, 2_997_412);
+        let unseen = plan_position(&p, 30, 14, None, 2_997_412);
         assert_eq!(unseen.class, WidthClass::Rare);
         assert_eq!(unseen.voi, 0.0);
+    }
+
+    #[test]
+    fn endgame_is_one_exact_move_and_eight_pieces_bridges_to_it() {
+        let p = AdaptiveProfile::builtin("adaptive-v1").unwrap();
+        assert_eq!((p.exact_pieces, p.bridge_pieces), (7, 8));
+        let stats7 = stats(4_000, &[("a2a3", 2_000), ("b2b3", 1_500), ("c2c3", 500)]);
+        let exact = plan_position(&p, 80, 7, Some(&stats7), 2_997_412);
+        assert_eq!(exact.class, WidthClass::Exact);
+        assert_eq!((exact.multipv, exact.depth), (1, 0));
+        assert!(exact.exact && !exact.bridge);
+        let eight = plan_position(&p, 70, 8, Some(&stats7), 2_997_412);
+        assert!(!eight.exact && eight.bridge);
+        assert_ne!(eight.class, WidthClass::Exact);
+        assert!(eight.multipv > 1);
+        let nine = plan_position(&p, 70, 9, Some(&stats7), 2_997_412);
+        assert!(!nine.exact && !nine.bridge);
     }
 }
