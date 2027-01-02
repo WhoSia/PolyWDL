@@ -28,6 +28,12 @@ def fingerprint(part):
         return "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def row_depth(row):
+    """Depth a todo row asks for: its own `depth`, else its `min_depth`."""
+    value = row.get("depth")
+    return row["min_depth"] if value is None else value
+
+
 def identity(command, threads, hash_mb, depth, rows):
     """The settings that must not change within one result file."""
     return {
@@ -35,7 +41,7 @@ def identity(command, threads, hash_mb, depth, rows):
         "command": [fingerprint(part) for part in command],
         "threads": threads,
         "hash_mb": hash_mb,
-        "depth": sorted({max(depth or 0, row["min_depth"]) for row in rows}),
+        "depth": sorted({max(depth or 0, row_depth(row)) for row in rows}),
         "multipv": sorted({row["multipv"] for row in rows}),
     }
 
