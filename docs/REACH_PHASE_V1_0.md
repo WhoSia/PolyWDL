@@ -194,3 +194,73 @@ Alongside `cycles`, `total_evals` and `limit`:
 | `evals_since_build`, `cycles_since_build` | build counters |
 | `cycle_history` | last 20 cycle summaries (alloc, evaluated, new, promoted, built, phases) |
 
+## Run it on the laptop (Windows PowerShell)
+
+Verified laptop paths (resolve to the same paths on that machine):
+`$env:USERPROFILE\Documents\PolyWDL_DATA\PolyWDL` (repo),
+`$env:USERPROFILE\Documents\PolyWDL_DATA\gm.freq.jsonl` (frequency table) and
+Stockfish 19 at
+`$env:LOCALAPPDATA\Programs\LucasChessR\bin\OS\win32\Engines\stockfish\stockfish-windows-x86-64-universal.exe`
+(windows SHA-256 pin `45bc8e49…` in `profiles/engine_pins.json`). The snippet
+checks that path first, then searches `LucasChessR` and the profile for
+`stockfish*.exe` and verifies the pin, and finds the master eval JSONL as the
+largest non-frequency `*.jsonl` under the data root (override `$Master`
+explicitly if that is not it). Paste the whole block:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$Data = Join-Path $env:USERPROFILE 'Documents\PolyWDL_DATA'
+$Repo = Join-Path $Data 'PolyWDL'
+$Freq = Join-Path $Data 'gm.freq.jsonl'
+$Pin  = (Get-Content (Join-Path $Repo 'profiles\engine_pins.json') -Raw | ConvertFrom-Json).sha256.windows
+
+# 1) Stockfish 19: known path first, then a recursive search + SHA-256 pin check
+$sfCandidates = @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\LucasChessR\bin\OS\win32\Engines\stockfish\stockfish-windows-x86-64-universal.exe')
+)
+foreach ($root in @((Join-Path $env:LOCALAPPDATA 'Programs\LucasChessR'), $env:USERPROFILE)) {
+    if (Test-Path -LiteralPath $root) {
+        $sfCandidates += Get-ChildItem -LiteralPath $root -Recurse -Filter 'stockfish*.exe' -ErrorAction SilentlyContinue |
+            Sort-Object FullName | ForEach-Object { $_.FullName }
+    }
+}
+$Sf = $sfCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Get-Unique |
+    Where-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Pin } |
+    Select-Object -First 1
+if (-not $Sf) { throw "Stockfish 19 (windows pin $Pin) not found: print `$sfCandidates" }
+Write-Host "stockfish: $Sf"
+
+# 2) master eval JSONL: the largest non-frequency *.jsonl under the data root
+$Master = Get-ChildItem -LiteralPath $Data -Recurse -Filter '*.jsonl' |
+    Where-Object { $_.Name -notmatch 'freq' -and $_.Name -notmatch 'engine' } |
+    Sort-Object Length -Descending | Select-Object -First 1 -ExpandProperty FullName
+Write-Host "master: $Master  (set `$Master = '...' first to override)"
+
+# 3) build the CLI if needed, then run the reach-phase loop
+if (-not (Test-Path (Join-Path $Repo 'target\release\polywdl.exe'))) {
+    Push-Location $Repo; cargo build --release --locked; Pop-Location
+}
+& python (Join-Path $Repo 'scripts\auto_frontier.py') --policy reach-phase `
+    --master $Master --freq $Freq --work (Join-Path $Data 'reach_work') `
+    --book (Join-Path $Data 'polywdl_reach_phase.bin') `
+    --bin (Join-Path $Repo 'target\release\polywdl.exe') --stockfish $Sf `
+    --limit 40 --screen-depth 10 --deep-depth 16 --promote-ratio 0.2 `
+    --tunnel-anchors 8 --tunnel-beam 2 --threads 2 --hash 64 `
+    --stop-file (Join-Path $Data 'STOP_POLYWDL')
+```
+
+Stop after the current cycle with `New-Item (Join-Path $Data 'STOP_POLYWDL')`
+(or Ctrl+C; the state is resumable — rerun the same command). Remove the stop
+file before the next run.
+
+## Tests
+
+- Rust: `cargo test` — `src/reach.rs` unit tests (log reach, gap/sharpness,
+  phase classification, tunnel capture-first descent from the real FEN chain
+  in `fixtures/capture_line.tsv`, tunnel tasks, shallow re-evaluation,
+  `plan_lanes` lanes/phases) and `tests/reach_phase.rs` (`plan-lanes` CLI,
+  default `build-book`/`plan-doe` output hashes unchanged).
+- Python: `python3 -m pytest -q scripts` — `scripts/test_reach_phase.py`
+  covers budget allocation, redistribution, promotion ratio, depth staging,
+  build policy, `.bak` rotation/restore, state resume, plus a **mock-engine**
+  end-to-end run of 3 cycles (`mock_uci_engine.py`, not Stockfish).
