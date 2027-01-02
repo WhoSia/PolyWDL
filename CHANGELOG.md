@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.10.0] - 2027-01-02
+
+Source and tooling milestone. No `.bin` asset is attached to this release:
+the rolling laptop book stays on the `laptop-deep50-latest` release and the
+server snapshot on the `server-deep50-w66-20270102` release.
+
+- Reach-phase three-lane planning: `polywdl plan-lanes` splits the frontier
+  into opening / middlegame / endgame-tunnel lanes (log reach, WDL gap
+  sharpness, phase statistics), and `scripts/auto_frontier.py --policy
+  reach-phase` runs the loop at a 60 / 25 / 15 budget with automatic
+  redistribution of unused budget, 2-stage middlegame screening
+  (`--screen-depth 10`, `--deep-depth 16`, `--promote-ratio 0.2`) and a
+  build policy. See `docs/REACH_PHASE_V1_0.md`.
+- Runner restart and retry: `scripts/run_stockfish_todo.py --max-retries N`
+  (default 3, 0 = off) closes the engine after `TimeoutError`,
+  `EngineTerminatedError` or `EngineError`, backs off 1/2/4 s, starts a fresh
+  Stockfish 19 with the same Threads/Hash and retries the row; exhausted
+  rows are logged and skipped, flushed records stay written.
+- Windows lock retry: `auto_frontier.py` retries a locked master swap
+  (`WinError` 5/32/33, `EACCES`/`EBUSY`/`EPERM`) up to 8 attempts with
+  0.25-4 s backoff (`replace_retry`), so the original master and
+  `master.bak` survive a failed replace.
+- Tunnel task dedupe: reach-phase tunnel tasks are distinct across anchors
+  (the endgame lane and `tunnels.tasks` no longer repeat a blocked position
+  per anchor), and `min_pieces` follows the tunnel past the DAG `max_ply`
+  cap (15 -> 14 -> ... -> 12). Tests: `tests/reach_phase.rs`,
+  `scripts/test_auto_frontier.py`, `scripts/test_run_stockfish_todo.py`.
+- Roadmap: ~WAVE 100 keeps the 60 % opening / 25 % middlegame / 15 %
+  endgame-tunnel split (the current `reach-phase` default). WAVE 150+ moves
+  to 40 % opening / 35 % core middlegame / 25 % endgame, with a deeper
+  endgame tunnel.
+
 ## 1.0.0 (unreleased)
 
 - `scripts/auto_frontier.py`: `replace_with_backup` retries a locked master
