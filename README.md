@@ -48,12 +48,13 @@ Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/lapto
   plies. Starting position: `g1f3 31.53 %`, `d2d4 20.50 %`, `c2c4 13.90 %`,
   `g2g3 13.90 %`, `e2e4 11.60 %`, `e2e3 7.62 %`, `b2b3 0.55 %`, `f2f4 0.41 %`.
   Weights are move probabilities, not game counts.
-- **`laptop_deep50.bin` (same release, earlier `tier-s` line).** 26,705
+- **`laptop_deep50.bin` (same release, earlier laptop line).** 26,705
   positions, 94,976 entries, 1,519,616 B, SHA-256 `5fc83c17…ce73ca8`; built
-  with `--profile tier-s --max-ply 50` (MultiPV 5, Δu ≤ 1.5, Δcp ≤ 150, top 2
-  moves). `audit_book.py --strict` PASS (branching mean 3.556, 19.38 %
-  single-move, entropy 1.2202 bits, max depth 50); classical gate 5/30 full
-  (13/30 focus moves) — kept for reproducing earlier behavior.
+  with `max_ply 50`, MultiPV 5, Δu ≤ 5.0, Δcp ≤ 150 and no top-k cap
+  (`polywdl.manifest.v1`, tool version `0.9.5`). `audit_book.py --strict`
+  PASS (branching mean 3.556, 19.38 % single-move, entropy 1.2202 bits);
+  classical gate 5/30 full (13/30 focus moves) — kept for reproducing earlier
+  behavior.
 - **Rolling release.** `laptop-deep50-latest` is replaced as deeper Stockfish
   19 waves finish, so the SHA-256 and counts change over time. The committed
   [`data/laptop_frontier_status.json`](data/laptop_frontier_status.json)
@@ -150,8 +151,9 @@ PolyGlot adapter) read the same file without changes.
   `lichess_cloud_mixed`), `filter_lichess_eval_dump.py` (streams
   `lichess_db_eval.jsonl(.zst)`, keeps only target positions, deepest eval
   wins), and `adaptive_depth.py` (adaptive-v2 policy: depth 18/22 on contested
-  positions, cheaper on forced ones; standalone until wired into
-  `plan-adaptive`). See [`docs/LICHESS_CLOUD_EVAL.md`](docs/LICHESS_CLOUD_EVAL.md).
+  positions, the base depth — or base − 4 with `--lower-forced` — on forced
+  ones; standalone until wired into `plan-adaptive`). See
+  [`docs/LICHESS_CLOUD_EVAL.md`](docs/LICHESS_CLOUD_EVAL.md).
 - **FEN normalization** — `uci_records.board_from_fen` and
   `run_stockfish_todo.py` accept 4-field and 6-field FEN rows and cut a
   duplicated `0 1` pair (the malformed 8-field shape), so a position hashes to
