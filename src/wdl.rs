@@ -34,6 +34,52 @@ pub const SF171: Coeffs = Coeffs {
     bs: [96.53354896, -165.79058388, 90.89679019, 49.29561889],
 };
 
+/// Per-engine WDL scale: the fit used for that engine and the temperature of
+/// the `adaptive` profile. `model: None` is a reserved slot with no calibration.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EngineScale {
+    pub engine: &'static str,
+    pub model: Option<WdlModel>,
+    pub adaptive_tau: f64,
+}
+
+/// Engine scales. `sf19` carries the measured `adaptive` tau (see docs/WDL_TAU_ADAPTIVE.md).
+/// `sf171` keeps the production tau 1.0 because it was not re-measured.
+/// `lc0` is a reserved slot for a future WDL fit.
+pub const ENGINE_SCALES: [EngineScale; 3] = [
+    EngineScale {
+        engine: "sf19",
+        model: Some(WdlModel::Sf19),
+        adaptive_tau: 5.0,
+    },
+    EngineScale {
+        engine: "sf171",
+        model: Some(WdlModel::Sf171),
+        adaptive_tau: 1.0,
+    },
+    EngineScale {
+        engine: "lc0",
+        model: None,
+        adaptive_tau: 1.0,
+    },
+];
+
+/// The scale registered for `engine`; unknown engines are an error.
+pub fn engine_scale(engine: &str) -> Result<EngineScale, String> {
+    ENGINE_SCALES
+        .iter()
+        .copied()
+        .find(|s| s.engine == engine)
+        .ok_or_else(|| format!("unknown engine '{engine}' (expected sf19, sf171 or lc0)"))
+}
+
+/// The calibrated WDL model for `engine`; the reserved `lc0` slot is an error.
+pub fn model_for_engine(engine: &str) -> Result<WdlModel, String> {
+    engine_scale(engine)?
+        .model
+        .ok_or_else(|| format!("engine '{engine}' has a reserved WDL slot, not calibrated yet"))
+}
+
 /// WDL model selector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WdlModel {
@@ -203,5 +249,16 @@ mod tests {
         assert_eq!(m.ab(0), m.ab(17));
         assert_eq!(m.ab(78), m.ab(200));
         assert_eq!(material_from_counts(16, 4, 4, 4, 2), 78);
+    }
+
+    #[test]
+    fn engine_scales_separate_sf19_sf171_and_the_reserved_lc0_slot() {
+        assert_eq!(engine_scale("sf19").unwrap().adaptive_tau, 5.0);
+        assert_eq!(engine_scale("sf171").unwrap().adaptive_tau, 1.0);
+        assert_eq!(model_for_engine("sf19").unwrap(), WdlModel::Sf19);
+        assert_eq!(model_for_engine("sf171").unwrap(), WdlModel::Sf171);
+        assert_eq!(engine_scale("lc0").unwrap().model, None);
+        assert!(model_for_engine("lc0").unwrap_err().contains("reserved"));
+        assert!(engine_scale("stockfish-99").is_err());
     }
 }
