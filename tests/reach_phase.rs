@@ -217,3 +217,85 @@ fn cli_plan_lanes_rejects_bad_options() {
 
 // ---- reach core: log reach, gap/sharpness, phases, tunnel, plan_lanes ----
 
+#[derive(Clone, Debug)]
+struct LineRow {
+    ply: u32,
+    fen: String,
+    mv: String,
+    alt: String,
+    white: bool,
+}
+
+fn line_rows() -> Vec<LineRow> {
+    LINE_TSV
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            let fen = f[1].to_string();
+            let white = fen.split_whitespace().nth(1) == Some("w");
+            LineRow {
+                ply: f[0].parse().unwrap(),
+                fen,
+                mv: f[2].to_string(),
+                alt: f[3].to_string(),
+                white,
+            }
+        })
+        .collect()
+}
+
+/// One Lichess-schema eval line; `moves` are side-to-move centipawns.
+fn eval_record(fen: &str, white: bool, moves: &[(&str, i32)], depth: i32) -> String {
+    let pvs: Vec<String> = moves
+        .iter()
+        .map(|(m, cp)| {
+            let wcp = if white { *cp } else { -*cp };
+            format!("{{\"line\":\"{m}\",\"cp\":{wcp}}}")
+        })
+        .collect();
+    format!(
+        "{{\"fen\":\"{fen} 0 1\",\"evals\":[{{\"pvs\":[{}],\"knodes\":100,\"depth\":{depth}}}]}}",
+        pvs.join(",")
+    )
+}
+
+/// Eval map of the given line rows: the line move (cp 0) and optionally
+/// the quiet alternative (cp -20), both from the side to move.
+fn chain_map(rows: &[LineRow], with_alt: bool, depth: i32) -> EvalMap {
+    let mut text = String::new();
+    for r in rows {
+        let mut moves: Vec<(&str, i32)> = vec![(r.mv.as_str(), 0)];
+        if with_alt && r.alt != "-" {
+            moves.push((r.alt.as_str(), -20));
+        }
+        text.push_str(&eval_record(&r.fen, r.white, &moves, depth));
+        text.push('\n');
+    }
+    load(text.as_bytes(), 5).expect("eval map")
+}
+
+fn chain_map_range(rows: &[LineRow], lo: u32, hi: u32, with_alt: bool, depth: i32) -> EvalMap {
+    let seed: Vec<LineRow> = rows
+        .iter()
+        .filter(|r| (lo..=hi).contains(&r.ply))
+        .cloned()
+        .collect();
+    chain_map(&seed, with_alt, depth)
+}
+
+fn key_of(fen: &str) -> u64 {
+    hash_fen_str(fen).expect("fen hashes")
+}
+
+fn doe_cfg() -> DoeConfig {
+    DoeConfig {
+        mode: Mode::FreqNovelty,
+        max_ply: 50,
+        endgame_pieces: 12,
+        endgame_max_ply: 120,
+        endgame_boost: 2.0,
+        ..DoeConfig::default()
+    }
+}
+
