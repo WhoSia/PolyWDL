@@ -334,6 +334,113 @@ impl AdaptiveProfile {
     }
 }
 
+/// Width class of a position: how wide its evaluation and book branching go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WidthClass {
+    /// Core theory: early game, high reach, or many practically played moves.
+    Core,
+    /// Ordinary main line.
+    Main,
+    /// Rare, forced or never-seen position.
+    Rare,
+}
+
+impl WidthClass {
+    pub fn name(self) -> &'static str {
+        match self {
+            WidthClass::Core => "core",
+            WidthClass::Main => "main",
+            WidthClass::Rare => "rare",
+        }
+    }
+}
+
+/// The plan of one position: width, depth and the statistics behind them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub class: WidthClass,
+    pub depth: u32,
+    pub multipv: usize,
+    pub top_k: usize,
+    pub voi: f64,
+    pub p_reach: f64,
+    pub total: u64,
+    pub max_share: f64,
+    pub ambiguity: f64,
+    /// Moves played at or above `min_share` of the games reaching the position.
+    pub k_practical: usize,
+}
+
+/// Plan one position from its Lichess statistics (or `None` when unseen).
+///
+/// The early game is always core width with `top_k >= early_min_top_k`, so a
+/// fixed top-2 cap can never return: `1. e4` keeps its main defences and the
+/// Najdorf keeps `6. Bg5` among the played moves.
+pub fn plan_position(
+    profile: &AdaptiveProfile,
+    ply: u32,
+    stats: Option<&StatsRecord>,
+    root_total: u64,
+) -> Plan {
+    let (total, max_share, k_practical) = match stats {
+        Some(rec) if rec.total > 0 => {
+            let total = rec.total;
+            let max = rec.moves.iter().map(|(_, n)| *n).max().unwrap_or(0);
+            let floor = profile.min_share * total as f64;
+            let k = rec.moves.iter().filter(|(_, n)| *n as f64 >= floor).count();
+            (total, max as f64 / total as f64, k)
+        }
+        _ => (0, 0.0, 0),
+    };
+    let p_reach = if root_total > 0 {
+        total as f64 / root_total as f64
+    } else {
+        0.0
+    };
+    let ambiguity = if total > 0 {
+        (1.0 - max_share).max(0.0)
+    } else {
+        0.0
+    };
+    let voi = p_reach * ambiguity;
+
+    let early = ply <= profile.core_ply;
+    let class = if early {
+        WidthClass::Core
+    } else if total == 0 || p_reach < profile.reach_low {
+        WidthClass::Rare
+    } else if p_reach >= profile.reach_high || k_practical >= profile.wide_k {
+        WidthClass::Core
+    } else if k_practical <= 1 {
+        WidthClass::Rare
+    } else {
+        WidthClass::Main
+    };
+
+    let (multipv, top_k) = match class {
+        WidthClass::Core => {
+            let floor = if early { profile.early_min_top_k } else { 1 };
+            let top_k = (k_practical + 1).clamp(floor, profile.core.top_k);
+            (profile.core.multipv.max(top_k), top_k)
+        }
+        WidthClass::Main => (profile.main.multipv, profile.main.top_k),
+        WidthClass::Rare => (profile.rare.multipv, profile.rare.top_k),
+    };
+
+    Plan {
+        class,
+        depth: profile.depth_for(voi),
+        multipv,
+        top_k,
+        voi,
+        p_reach,
+        total,
+        max_share,
+        ambiguity,
+        k_practical,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,5 +507,110 @@ mod tests {
         assert!(AdaptiveProfile::parse(&bad, "adaptive-v1")
             .unwrap_err()
             .contains("top_k <= multipv"));
+    }
+
+    fn stats(total: u64, moves: &[(&str, u64)]) -> StatsRecord {
+        StatsRecord {
+            total,
+            moves: moves
+                .iter()
+                .map(|(uci, n)| (parse_uci(uci).unwrap(), *n))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn the_early_game_is_never_a_fixed_top_two() {
+        let p = AdaptiveProfile::builtin("adaptive-v1").unwrap();
+        // 1. e4: the masters reply distribution (e5, c5, e6, c6, d5, d6, g6...)
+        let after_e4 = stats(
+            1_368_125,
+            &[
+                ("e7e5", 430_000),
+                ("c7c5", 380_000),
+                ("e7e6", 190_000),
+                ("c7c6", 165_000),
+                ("d7d5", 70_000),
+                ("d7d6", 45_000),
+                ("g7g6", 40_000),
+            ],
+        );
+        let plan = plan_position(&p, 1, Some(&after_e4), 2_997_412);
+        assert_eq!(plan.class, WidthClass::Core);
+        assert!(plan.top_k >= 6 && plan.top_k <= 8, "top_k {}", plan.top_k);
+        assert_eq!(plan.multipv, 8);
+        assert_eq!(plan.depth, 20);
+
+        // A position the cache never saw still gets the early floor, not top-2.
+        let unseen = plan_position(&p, 8, None, 2_997_412);
+        assert_eq!(unseen.class, WidthClass::Core);
+        assert_eq!((unseen.top_k, unseen.multipv, unseen.depth), (4, 8, 10));
+    }
+
+    #[test]
+    fn najdorf_keeps_bg5_in_the_planned_width() {
+        let p = AdaptiveProfile::builtin("adaptive-v1").unwrap();
+        // Lichess masters after 1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6:
+        // 134,173 games; Bg5 is the second most played move (20.7 %).
+        let najdorf = stats(
+            134_173,
+            &[
+                ("c1e3", 44_889),
+                ("c1g5", 27_802),
+                ("f1e2", 16_777),
+                ("h2h3", 11_873),
+                ("f2f3", 8_856),
+                ("f1c4", 7_861),
+                ("f2f4", 4_545),
+                ("g2g3", 4_022),
+                ("a2a4", 2_213),
+                ("f1d3", 1_621),
+            ],
+        );
+        let plan = plan_position(&p, 10, Some(&najdorf), 2_997_412);
+        assert_eq!(plan.class, WidthClass::Core);
+        assert_eq!(plan.k_practical, 10);
+        assert_eq!((plan.top_k, plan.multipv), (8, 8));
+        assert_eq!(plan.depth, 16);
+        assert!(plan.voi > 0.02 && plan.voi < 0.04);
+    }
+
+    #[test]
+    fn rare_and_slanted_positions_get_cheap_narrow_plans() {
+        let p = AdaptiveProfile::builtin("adaptive-v1").unwrap();
+        // Ruy Lopez 3...a6: Ba4 91.2 %, Bxc6 8.7 % -> slanted, k_practical 2.
+        let ruy = stats(
+            123_591,
+            &[("b5a4", 112_756), ("b5c6", 10_780), ("b5c4", 51)],
+        );
+        // ply 10 is still core width, and the floor keeps 4 moves (not 2).
+        let early = plan_position(&p, 10, Some(&ruy), 2_997_412);
+        assert_eq!(early.class, WidthClass::Core);
+        assert_eq!(early.top_k, 4);
+        // The same shape past the core ply, with middling reach, is main.
+        let mid = stats(
+            8_000,
+            &[
+                ("a2a3", 4_800),
+                ("b2b3", 2_000),
+                ("c2c3", 800),
+                ("d2d3", 100),
+            ],
+        );
+        let main = plan_position(&p, 24, Some(&mid), 2_997_412);
+        assert_eq!(main.class, WidthClass::Main);
+        assert_eq!((main.top_k, main.multipv), (5, 5));
+        assert_eq!(main.k_practical, 4);
+        assert_eq!(main.depth, 12);
+        assert!((main.voi - 0.00107).abs() < 1e-5);
+        // One practical move beyond the core ply is rare: top-k 2, depth 10.
+        let forced = stats(11_884, &[("e7e5", 11_740), ("e7e6", 100), ("g7g6", 40)]);
+        let rare = plan_position(&p, 20, Some(&forced), 2_997_412);
+        assert_eq!(rare.class, WidthClass::Rare);
+        assert_eq!((rare.top_k, rare.multipv, rare.depth), (2, 2, 10));
+        // Unseen beyond the core ply: rare too, zero value.
+        let unseen = plan_position(&p, 30, None, 2_997_412);
+        assert_eq!(unseen.class, WidthClass::Rare);
+        assert_eq!(unseen.voi, 0.0);
     }
 }
