@@ -184,3 +184,71 @@ from different engines can be told apart and must not share one tau. Not wired
 yet: `build-book` still takes `--tau` by hand, and there is no automatic
 `sf_ver -> ENGINE_SCALES` lookup (ledger tags read `sf_19`; the model keys
 are `sf19`).
+
+## 5. Why mean entropy cannot set the temperature
+
+`book-stats` reports a mean Shannon entropy over the book. It cannot identify
+tau:
+
+- **One number over 29,910 positions.** In `laptop_adaptive_v011.bin`,
+  `entropy_mean` is 1.2355 bits against a uniform ceiling of
+  `log2(4.943) = 2.3054` bits (53.6 %). The mean over all positions and the
+  mean over branching positions differ by only 0.12 % (35 of the 29,910
+  positions are single-move: `1 - 35/29,910 = 99.88 %`), so the statistic is
+  one mixture, not two independent checks.
+- **The bulk barely moves with tau.** At the start position (SF19, 19 / 15 /
+  14 cp) H is 1.5585 bits at tau 1 and 1.5839 at tau 5 (ceiling 1.5849), a
+  0.025-bit shift while the top share moves from 42.4 % to 35.1 %. Positions
+  with small `du` gaps (most of the book) sit near their ceiling at any tau;
+  only the few sharp positions (`du` 2.06, 2.53) carry the change.
+- **Not identifiable.** Any tau can be matched to a target mean entropy by a
+  different gap distribution, because the distribution of `du` over the
+  position set is not known and itself changes with tau.
+
+So tau is not fitted to entropy. It is bracketed from outside: the multi-pass
+noise (`sigma_u`) is the floor, since a half-life inside the noise makes
+weights noise-driven (section 2), and the Lichess Masters move distribution is
+the reference to minimise divergence against (section 6).
+
+## 6. Implemented, and what is still open
+
+### In the tree (main, 2027-01-02)
+
+- **adaptive tau 5.0** — `src/profile.rs`, `profiles/adaptive_profiles.json`;
+  the production default stays 1.0.
+- **Per-engine scale registry** — `ENGINE_SCALES` in `src/wdl.rs` (section 4).
+- **Masters prior** — `p_i ∝ exp((u_i - u_max)/tau) * (f_i + eps)^beta`
+  (`src/weighting.rs`) is fed by `build-book --freq <masters_cache.jsonl>
+  --beta <b>`. `src/popularity.rs` reads the cache: `share(key, uci)` is that
+  move's games over the games of all listed moves of the key (0 when absent,
+  floored by `PRIOR_EPS = 1e-9`); `beta > 0` without `--freq` fails
+  validation; quantised weights stay >= 1.
+- **Exact endgames** — `scripts/build_endgame_tb7.py`: at most 7 pieces
+  becomes one tablebase move at weight 65,000 (100 %), JSONL and/or `.bin`,
+  cached in `data/tb7_cache.json`. The exact endgame never touches the
+  softmax.
+
+### Open: calibration for the next pass
+
+1. **Material-adaptive tau.** Compare `tau(m) = k * sigma_u(model, m)` with a
+   fixed Elo reading `T = 16 tau`. A 25 cp gap is `du` = 2.06 at mat 78 but
+   0.73 at mat 17 (SF19): a fixed tau in `u` is 7.9 : 1 in the opening and
+   2.07 : 1 in the endgame for the same centipawns. Measure the noise per
+   material, then compare both rules by KL against Masters on held-out
+   positions.
+2. **(tau, beta, eps) calibration.** `beta` is implemented but uncalibrated.
+   Grid or MLE the pair where `data/masters_cache.jsonl` has shares,
+   minimising `KL(masters || p(tau, beta))`; keep `eps` in the fit, because a
+   move absent from Masters takes `eps^beta`, not 0.
+3. **log-odds vs linear u.** The softmax is linear in `E = W + D/2`. At the
+   opening draw rate (D = 96.33 % at cp 0) that is nearly linear in `cp`, but
+   it saturates at large `cp` (u = 99.08 at 200 cp, a 98 % won position). Test
+   a softmax on `logit(E) = ln(E/(1-E))` instead: near balance
+   `logit ≈ du / 25` (the same as tau/25), away from it the two separate
+   (cp 100: logit 1.098 vs linear 4(E-0.5) = 0.999; cp 200: 4.682 vs 1.963),
+   and at high D(v) the logit is the Bradley-Terry coordinate.
+4. **Tablebase exact rows and the 8 -> 7 bridge.** `pieces <= 7`: one exact
+   move, weight 65,000, `entries = 1` (`build_endgame_tb7.py`). `pieces == 8`
+   is the bridge band (planned; `docs/ADAPTIVE_LICHESS_STAT_V1.md`): a
+   position whose child reaches a tablebase verdict must bypass the tau
+   softmax rather than be weighted by it.
