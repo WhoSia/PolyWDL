@@ -227,8 +227,11 @@ Example — starting position, Lichess cloud eval (`e4 19, d4 15, Nf3 14` cp):
 | g1f3 | 14 | 51.05 | 17,945 | 27.61% |
 
 See [`docs/DESIGN_V0_1.md`](docs/DESIGN_V0_1.md) for the maths and format
-details, and [`docs/BUILD_LICHESS_V0_2.md`](docs/BUILD_LICHESS_V0_2.md) for
-the v0.2 two-pass streaming builder, its manifest and verification results.
+details, [`docs/WDL_TEMPERATURE_DERIVATION.md`](docs/WDL_TEMPERATURE_DERIVATION.md)
+for why the adaptive profile uses tau 5.0 (the Elo reading and the
+per-engine scale), and [`docs/BUILD_LICHESS_V0_2.md`](docs/BUILD_LICHESS_V0_2.md)
+for the v0.2 two-pass streaming builder, its manifest and verification
+results.
 
 ## Feature guides
 
