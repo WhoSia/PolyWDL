@@ -98,14 +98,79 @@ class RunnerTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "weaker"):
             runner.finished_keys(self.out, [row(min_depth=30)])
 
-    def test_engine_crash_is_an_error(self):
-        with self.assertRaises(chess.engine.EngineTerminatedError):
-            self.run_rows([row()], "crash")
+    def test_engine_crash_after_retries_is_a_failed_row(self):
+        with mock.patch.object(runner, "retry_delay", return_value=0):
+            self.assertEqual(self.run_rows([row()], "crash"), 1)
+        self.assertEqual(self.records(), [])
 
     def test_forced_move_needs_only_one_line(self):
         only = row("k7/8/8/8/8/8/1r6/K7 w - - 0 1")
         self.assertEqual(self.run_rows([only]), 0)
         self.assertEqual(len(self.records()[0]["evals"][0]["pvs"]), 1)
+
+
+class FakeEngine:
+    def __init__(self):
+        self.id = {"name": "FakeEngine 1"}
+        self.options = {"Threads": None, "Hash": None, "MultiPV": None}
+        self.configured, self.closed = [], 0
+
+    def configure(self, options):
+        self.configured.append(dict(options))
+
+    def close(self):
+        self.closed += 1
+
+
+class RetryTest(unittest.TestCase):
+    setUp = RunnerTest.setUp
+    records = RunnerTest.records
+
+    def run_fake(self, rows, outcomes, *extra):
+        """Run against FakeEngines; `outcomes` is one exception or None per evaluate call."""
+        self.engines, self.seen = [], []
+
+        def popen_uci(*args, **kwargs):
+            self.engines.append(FakeEngine())
+            return self.engines[-1]
+
+        def fake_evaluate(engine, board, todo_row, limit):
+            self.seen.append(engine)
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            block = {"pvs": [{"cp": 1, "line": "e2e4"}], "knodes": 1, "depth": 14}
+            return {"fen": todo_row["fen"], "evals": [block]}
+
+        with open(self.todo, "w") as f:
+            f.writelines(json.dumps(r) + "\n" for r in rows)
+        argv = [self.todo, "-o", self.out, *extra, "--engine", "fake-engine"]
+        stderr = io.StringIO()
+        with mock.patch.object(chess.engine.SimpleEngine, "popen_uci", side_effect=popen_uci), \
+                mock.patch.object(runner, "evaluate", side_effect=fake_evaluate), \
+                mock.patch.object(runner, "retry_delay", return_value=0), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = runner.main(argv)
+        self.stderr = stderr.getvalue()
+        return code
+
+    def test_timeout_restarts_the_engine_and_retries_the_row(self):
+        code = self.run_fake([row()], [TimeoutError("readyok"), None], "--threads", "4", "--hash", "256")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.engines), 2)
+        self.assertEqual(self.engines[0].closed, 1)
+        self.assertEqual([e.configured for e in self.engines], [[{"Threads": 4, "Hash": 256}]] * 2)
+        self.assertIs(self.seen[-1], self.engines[1])
+        self.assertEqual(len(self.records()), 1)
+
+    def test_terminated_engine_is_restarted_and_the_row_retried(self):
+        died = chess.engine.EngineTerminatedError("engine process died")
+        code = self.run_fake([row()], [died, None])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.engines), 2)
+        self.assertEqual(self.engines[0].closed, 1)
+        self.assertIs(self.seen[-1], self.engines[1])
+        self.assertEqual(len(self.records()), 1)
 
 
 if __name__ == "__main__":
