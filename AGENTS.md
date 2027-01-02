@@ -10,12 +10,12 @@ personal paths, hostnames, account names, internal IDs, or secrets.
   `MULTIPV_COMPARISON.md`, `CONTRIBUTING_COMPUTE.md`, `SHARD_SCHEMA.md`, `V0_8_CLOSURE_AND_PROFILES.md`,
   `V0_9_DOE_AND_TIERS.md`, `SPOT_CHECK.md`, `FRONTIER_TASKS_V0_9_3.md`, `WAVE2_18SHARDS_V0_9_4.md`, `GRID_AUDIT_V0_9_5.md`,
   `WORKER_PROFILES_V0_9_9.md`, `DEEP_EXPANSION_V0_9_9.md`, `FREQ_NOVELTY_V1_0.md`, `SYZYGY_AND_POLYGLOT_BIN_20270101.md`,
-  `SERVER_DEEP50_W66_20270102.md`, `REACH_PHASE_V1_0.md`).
+  `SERVER_DEEP50_W66_20270102.md`, `REACH_PHASE_V1_0.md`, `ADAPTIVE_LICHESS_STAT_V1.md`).
 - Rust core: `src/` (`wdl.rs`, `weighting.rs`, `fen.rs`, `zobrist.rs`, `zobrist_table.rs`, `polyglot.rs`,
   `book.rs`, `eval.rs`, `movegen.rs`, `build.rs`, `sha256.rs`, `main.rs`, `shard_*.rs`, `book_diff.rs`, `cli_book.rs`, `doe/`,
-  `reach.rs`, `reach_json.rs`, `cli_lanes.rs`).
-- Python tools: `scripts/` (`audit_book.py`, `verify_with_python_chess.py`, `plan_shards.py`, `verify_shard.py`, `frontier_todo.py`, `run_laptop_worker.ps1`, `make_freq_table.py`, `verify_status.py`, `auto_frontier.py`, ...).
-- Fixtures/tests: `fixtures/`, `tests/`, `profiles/` (`engine_pins.json`, `tier_profiles.json`, `worker_profiles.json`, `deep_profiles.json`), `schemas/`.
+  `reach.rs`, `reach_json.rs`, `cli_lanes.rs`, `adaptive.rs`, `cli_adaptive.rs`, `history.rs`, `cli_history.rs`).
+- Python tools: `scripts/` (`audit_book.py`, `verify_with_python_chess.py`, `plan_shards.py`, `verify_shard.py`, `frontier_todo.py`, `run_laptop_worker.ps1`, `make_freq_table.py`, `verify_status.py`, `auto_frontier.py`, `lichess_fetch.py`, `check_classical_coverage.py`, ...).
+- Fixtures/tests: `fixtures/`, `tests/`, `profiles/` (`engine_pins.json`, `tier_profiles.json`, `worker_profiles.json`, `deep_profiles.json`, `adaptive_profiles.json`), `schemas/`.
 
 ## Verify (local)
 ```sh
@@ -24,7 +24,9 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 python3 scripts/test_audit_book.py
 python3 scripts/test_bench_vs_gmopenings.py
-# every scripts/test_*.py passes; test_shard_build.py and test_spot_check.py need `cargo build --release` first
+python3 -m pytest -q scripts
+# every scripts/test_*.py passes; test_shard_build.py, test_spot_check.py and
+# the build half of test_check_classical_coverage.py need `cargo build --release` first
 ```
 
 ## Invariants (do not break)
