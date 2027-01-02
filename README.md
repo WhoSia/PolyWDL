@@ -26,22 +26,40 @@ Invoke-WebRequest -Uri https://github.com/WhoSia/PolyWDL/releases/download/lapto
 (Get-FileHash laptop_adaptive_v011.bin -Algorithm SHA256).Hash.ToLower()
 ```
 
+- **Recommended: `laptop_adaptive_v011.bin`.** Built with Stockfish 19 WDL,
+  `--profile adaptive --max-ply 50` (no top-k cap, every PV line kept) from an
+  append-only evaluation ledger of 32,739 pass records, materialized with
+  `history-materialize --consensus --depth-window 8 --max-lines 20` so the
+  build view keeps the per-move union of passes. 29,910 positions, 147,840
+  entries, 2,365,440 B (2.37 MB / 2.26 MiB). Manifest asset
+  `laptop_adaptive_v011.manifest.json` (`polywdl.manifest.v1`, version
+  `0.11.0`).
+- **Classical opening coverage — 30/30 FULL.**
+  `python3 scripts/check_classical_coverage.py laptop_adaptive_v011.bin`
+  walks all 30 lines of `fixtures/classical_lines.tsv`: `full 30 · partial 0 ·
+  empty 0 · focus_ok 30/30 · missing 0` (`position_absent 0`,
+  `move_missing 0`). Rebuilds of the laptop ledger moved the gate 0/30 → 6/30
+  → 22/30 → 29/30 → 30/30.
+- **Audited** (`python3 scripts/audit_book.py laptop_adaptive_v011.bin
+  --strict`): structure PASS, 4,801 castling entries, 0 unreachable keys
+  (100 % reachability), 0 illegal moves, every position's weight sum 65,000
+  (max 65,000 ≤ 65,535), no zero weights, `learn = 0`. Branching mean 4.943
+  (max 10, 0.12 % single-move), mean move entropy 1.2355 bits, max depth 50
+  plies. Starting position: `g1f3 31.53 %`, `d2d4 20.50 %`, `c2c4 13.90 %`,
+  `g2g3 13.90 %`, `e2e4 11.60 %`, `e2e3 7.62 %`, `b2b3 0.55 %`, `f2f4 0.41 %`.
+  Weights are move probabilities, not game counts.
+- **`laptop_deep50.bin` (same release, earlier `tier-s` line).** 26,705
+  positions, 94,976 entries, 1,519,616 B, SHA-256 `5fc83c17…ce73ca8`; built
+  with `--profile tier-s --max-ply 50` (MultiPV 5, Δu ≤ 1.5, Δcp ≤ 150, top 2
+  moves). `audit_book.py --strict` PASS (branching mean 3.556, 19.38 %
+  single-move, entropy 1.2202 bits, max depth 50); classical gate 5/30 full
+  (13/30 focus moves) — kept for reproducing earlier behavior.
 - **Rolling release.** `laptop-deep50-latest` is replaced as deeper Stockfish
-  19 waves finish, so the SHA-256 and counts change over time; the row above is
-  the asset audited on 2027-01-01 (which matches the WAVE 70 numbers in the
-  repo history). The committed
+  19 waves finish, so the SHA-256 and counts change over time. The committed
   [`data/laptop_frontier_status.json`](data/laptop_frontier_status.json)
-  records the last wave pushed to `main` (WAVE 75: 15,889 positions, 25,704
-  entries, 411,264 B, SHA-256 `70ec01a3…b5732`) and can be ahead of the asset.
-- **Audited** (`python3 scripts/audit_book.py laptop_deep50.bin --strict`):
-  structure PASS, 1,549 castling entries, 0 unreachable keys (100 %
-  reachability), 0 illegal moves, every position's weight sum 65,000 (max
-  65,000 ≤ 65,535), no zero weights, `learn = 0`. Branching mean 1.617 (38.27 %
-  single-move, max 2), mean move entropy 0.5773 bits. Starting position:
-  `e2e4 54.84 %`, `d2d4 45.16 %`.
-- The book follows the `tier-s` rule (SF19 WDL, Δu ≤ 1.5, Δcp ≤ 150, top 2
-  moves) with `max_ply = 50`: opening theory plus the transition into the
-  middle game. Weights are move probabilities, not game counts.
+  records the last frontier wave pushed to `main` (WAVE 105: 24,889 positions,
+  40,133 entries, 642,128 B, SHA-256 `37461e70…c516d`, 2027-01-02 16:00 KST)
+  and can differ from the release assets.
 - **Server deep-50 snapshot (WAVE 66, non-rolling).** A second line built with the
   same `tier-s` rule from the server eval set: the 12,569-position SF19 depth-14
   grid set plus 19,675 new Stockfish 19 depth-14 wave evaluations (threads 1,
