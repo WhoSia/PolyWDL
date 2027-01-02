@@ -102,3 +102,67 @@ pub fn parse_lanes_args(args: &[String]) -> Result<LaneArgs, String> {
     Ok(a)
 }
 
+/// `polywdl plan-lanes [<EVAL.jsonl>|-] [--out <PLAN.json>] [--summary <OUT.json>]`
+pub fn cmd_plan_lanes(args: &[String]) -> Result<(), String> {
+    let a = parse_lanes_args(args)?;
+    let input = a.input.clone().unwrap_or_else(|| "-".to_string());
+    let reader: Box<dyn io::BufRead> = if input == "-" {
+        Box::new(BufReader::new(io::stdin()))
+    } else {
+        Box::new(BufReader::new(
+            fs::File::open(&input).map_err(|e| format!("{input}: {e}"))?,
+        ))
+    };
+    let map = load(reader, a.cfg.multipv)?;
+    let freq = match &a.freq_path {
+        Some(path) => {
+            let file = fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+            FreqTable::load(BufReader::new(file))?
+        }
+        None => FreqTable::default(),
+    };
+    let plan = plan_lanes(&map, &a.cfg, &freq, &a.lc)?;
+    let text = plan_json(&plan, &a.cfg, &a.lc);
+    match &a.out {
+        Some(path) => fs::write(path, &text).map_err(|e| format!("{path}: {e}"))?,
+        None => print!("{text}"),
+    }
+    if let Some(path) = &a.summary_path {
+        fs::write(path, summary_json(&plan, &a.cfg, &a.lc)).map_err(|e| format!("{path}: {e}"))?;
+    }
+    let p = &plan.phase_counts;
+    let out = match &a.out {
+        Some(path) => path.as_str(),
+        None => "stdout",
+    };
+    println!(
+        "plan-lanes: input_records={} mode={} evaluated={} nodes={} pending={} | lanes: opening={} \
+         middlegame={} endgame={} | phases: opening={} middlegame={} endgame={} min_pieces={} \
+         max_ply_seen={} | tunnels: anchors={} reached={} tasks={} | max_ply={} endgame_pieces={} \
+         gap_scale={} tunnel_beam={} tunnel_min_depth={} out={}",
+        map.records.len(),
+        a.cfg.mode.name(),
+        plan.evaluated,
+        plan.nodes,
+        plan.pending_tasks,
+        plan.opening.len(),
+        plan.middlegame.len(),
+        plan.endgame.len(),
+        p.opening,
+        p.middlegame,
+        p.endgame,
+        plan.min_pieces,
+        plan.max_ply_seen,
+        plan.anchors,
+        plan.tunnels_reached,
+        plan.tunnels.iter().map(|t| t.tasks.len()).sum::<usize>(),
+        a.cfg.max_ply,
+        a.lc.endgame_pieces,
+        a.lc.gap_scale,
+        a.lc.tunnel_beam,
+        a.lc.tunnel_min_depth,
+        out
+    );
+    Ok(())
+}
+
