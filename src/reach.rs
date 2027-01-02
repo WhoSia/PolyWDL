@@ -82,3 +82,71 @@ impl Phase {
     }
 }
 
+/// Counts of positions by phase.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PhaseCounts {
+    pub opening: usize,
+    pub middlegame: usize,
+    pub endgame: usize,
+}
+
+impl PhaseCounts {
+    pub fn add(&mut self, phase: Phase) {
+        match phase {
+            Phase::Opening => self.opening += 1,
+            Phase::Middlegame => self.middlegame += 1,
+            Phase::Endgame => self.endgame += 1,
+        }
+    }
+
+    pub fn get(&self, phase: Phase) -> usize {
+        match phase {
+            Phase::Opening => self.opening,
+            Phase::Middlegame => self.middlegame,
+            Phase::Endgame => self.endgame,
+        }
+    }
+
+    pub fn total(&self) -> usize {
+        self.opening + self.middlegame + self.endgame
+    }
+}
+
+/// WDL expected-score gap `u1 - u2` (u points) between the two best
+/// candidates of a record; `None` with fewer than two candidates (forced).
+pub fn wdl_gap_u(record: &EvalRecord, cfg: &WeightConfig) -> Option<f64> {
+    if record.candidates.len() < 2 {
+        return None;
+    }
+    let (mut best, mut second) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for c in &record.candidates {
+        let u = expected_score_u(c.cp, record.material, cfg.model);
+        if u > best {
+            second = best;
+            best = u;
+        } else if u > second {
+            second = u;
+        }
+    }
+    Some((best - second).max(0.0))
+}
+
+/// `1 / (1 + gap / gap_scale)` in `(0, 1]`; `0.0` for a forced move (no gap).
+/// A smaller gap (a sharper contest) means a higher sharpness.
+pub fn sharpness(gap_u: Option<f64>, gap_scale: f64) -> f64 {
+    match gap_u {
+        Some(g) if g.is_finite() => 1.0 / (1.0 + g.max(0.0) / gap_scale.max(1e-9)),
+        _ => 0.0,
+    }
+}
+
+/// `ln(R * sharp)` — the reach x sharpness priority in log space (`-inf` when
+/// the sharpness is 0 or the reach is unknown).
+pub fn log_score(log_r: f64, sharp: f64) -> f64 {
+    if sharp <= 0.0 || !log_r.is_finite() {
+        f64::NEG_INFINITY
+    } else {
+        log_r + sharp.ln()
+    }
+}
+
