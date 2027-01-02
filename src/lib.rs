@@ -36,6 +36,7 @@ pub mod openings;
 pub mod plan;
 pub mod plan_json;
 pub mod polyglot;
+pub mod popularity;
 pub mod profile;
 pub mod reach;
 pub mod reach_json;
