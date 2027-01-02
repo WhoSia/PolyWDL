@@ -137,3 +137,32 @@ Lane order:
  "tunnel_anchors":3,"tunnel_beam":2,"tunnel_min_depth":0}
 ```
 
+## `auto_frontier.py --policy reach-phase`
+
+`--policy legacy` (the default) is the v0.9.8 loop: `plan-doe --mode
+freq-novelty`, one depth, rebuild every cycle. `--policy reach-phase` runs
+one `plan-lanes` per cycle and then:
+
+### 3-lane budget
+
+| Lane | Share | MultiPV | Depth |
+|---|---:|---:|---|
+| `opening` | 60 % | 5 | `--deep-depth` |
+| `middlegame` | 25 % | 3 | `--screen-depth`, then promote |
+| `endgame` (tunnel tasks first) | 15 % | 2 | `--deep-depth` |
+
+`allocate_budget` splits the cycle `limit` (the same adaptive limit as the
+legacy loop) by share, never gives a lane more than its task count, and hands
+every unused part to the lanes that still have tasks (largest remainder
+first, lane order on ties) — no budget is wasted while any task remains.
+
+### 2-stage depth (successive halving)
+
+A middlegame task is first evaluated at `--screen-depth` (default 10). The
+top `--promote-ratio` share of the screened tasks by plan `score` (ceiling,
+at least one) is evaluated again at `--deep-depth` (default 16). `merge-evals`
+keeps the deepest record per key, so the promotion replaces the screen record.
+Opening and tunnel tasks are few and high value, so they go straight to the
+deep depth. `--screen-depth 0` is the single depth mode: every lane at
+`--deep-depth`, no promotion.
+
