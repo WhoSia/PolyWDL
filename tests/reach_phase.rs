@@ -370,3 +370,81 @@ fn wdl_gap_is_best_minus_second_and_sharpness_prefers_small_gaps() {
     assert!(log_score(-1.0, mid) > log_score(-2.0, mid));
 }
 
+#[test]
+fn log_sum_exp_never_underflows_and_is_the_log_of_the_sum() {
+    assert_eq!(log_sum_exp(f64::NEG_INFINITY, -3.0), -3.0);
+    assert_eq!(log_sum_exp(-3.0, f64::NEG_INFINITY), -3.0);
+    let expect = ((-1.0f64).exp() + (-2.0f64).exp()).ln();
+    assert!((log_sum_exp(-1.0, -2.0) - expect).abs() < 1e-12);
+    assert!((log_sum_exp(-2.0, -1.0) - expect).abs() < 1e-12);
+    assert!((log_sum_exp(-2000.0, -2000.0) - (-2000.0 + 2.0f64.ln())).abs() < 1e-9);
+    assert!(log_sum_exp(-40000.0, -40000.0).is_finite());
+}
+
+fn dag_node(key: u64, ply: u32, status: NodeStatus, edges: Vec<ChildEdge>) -> DagNode {
+    DagNode {
+        key,
+        ply,
+        r: 0.0,
+        version: 0,
+        status,
+        no_record: false,
+        edges,
+        freq_total: 0,
+        pop: 0.0,
+        branch: false,
+        mismatch: 0.0,
+        pieces: 0,
+    }
+}
+
+fn edge(mv: u16, key: u64, q: f64) -> ChildEdge {
+    ChildEdge { mv, key, q }
+}
+
+#[test]
+fn log_reach_merges_transpositions_in_log_space() {
+    let mut dag = ReachDag::new();
+    // root -> 10 (0.6), root -> 20 (0.4); 10 -> 30 (0.5), 10 -> 31 (0.5);
+    // 20 -> 30 (0.8), 20 -> 32 (0.2): R(30) = 0.3 + 0.32 = 0.62.
+    dag.nodes.insert(
+        1,
+        dag_node(
+            1,
+            0,
+            NodeStatus::Expanded,
+            vec![edge(1, 10, 0.6), edge(2, 20, 0.4)],
+        ),
+    );
+    dag.nodes.insert(
+        10,
+        dag_node(
+            10,
+            1,
+            NodeStatus::Expanded,
+            vec![edge(3, 30, 0.5), edge(4, 31, 0.5)],
+        ),
+    );
+    dag.nodes.insert(
+        20,
+        dag_node(
+            20,
+            1,
+            NodeStatus::Expanded,
+            vec![edge(5, 30, 0.8), edge(6, 32, 0.2)],
+        ),
+    );
+    for key in [30u64, 31, 32] {
+        dag.nodes
+            .insert(key, dag_node(key, 2, NodeStatus::Frontier, Vec::new()));
+    }
+    let lr = log_reach(&dag, 1);
+    assert_eq!(lr[&1], 0.0);
+    assert!((lr[&10] - 0.6f64.ln()).abs() < 1e-12);
+    assert!((lr[&20] - 0.4f64.ln()).abs() < 1e-12);
+    assert!((lr[&30] - 0.62f64.ln()).abs() < 1e-12);
+    assert!((lr[&31] - 0.3f64.ln()).abs() < 1e-12);
+    assert!((lr[&32] - 0.08f64.ln()).abs() < 1e-12);
+    assert!((lr[&30].exp() - 0.62).abs() < 1e-12);
+}
+
