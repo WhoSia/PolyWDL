@@ -19,6 +19,8 @@ use crate::zobrist::hash_fen;
 pub struct EvalRecord {
     pub fen: String,
     pub material: u32,
+    /// Depth of the selected eval block (0 when the record has no depth).
+    pub depth: i32,
     pub candidates: Vec<Candidate>,
 }
 
@@ -86,6 +88,7 @@ fn ingest(line: &str, multipv: usize, map: &mut EvalMap) -> bool {
     let record = EvalRecord {
         fen: pe.fen,
         material: fen.material(),
+        depth: block.depth,
         candidates,
     };
     map.records.insert(key, record);
