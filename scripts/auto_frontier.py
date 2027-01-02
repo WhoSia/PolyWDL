@@ -171,6 +171,85 @@ def record_cycle(state, entry, history=CYCLE_HISTORY):
     return entry
 
 
+def allocate_budget(budget, available, shares=None):
+    """Split `budget` over the lanes by share; unused parts are redistributed.
+
+    A lane never gets more than its available tasks. Budget left over by an
+    empty or short lane is handed to the lanes that still have tasks (largest
+    remainder first, deterministic lane order on ties), so no budget is
+    wasted while any task remains. Returns {lane: count}.
+    """
+    shares = LANE_SHARES if shares is None else shares
+    lanes = list(shares)
+    alloc = {lane: 0 for lane in lanes}
+    remaining = max(0, int(budget))
+    while remaining > 0:
+        active = [l for l in lanes if available.get(l, 0) > alloc[l] and shares[l] > 0]
+        if not active:
+            break
+        total = sum(shares[l] for l in active)
+        quotas = {l: remaining * shares[l] / total for l in active}
+        given = 0
+        for lane in active:
+            room = available[lane] - alloc[lane]
+            give = min(int(quotas[lane]), room, remaining)
+            if give > 0:
+                alloc[lane] += give
+                given += give
+                remaining -= give
+        if remaining == 0:
+            break
+        # Largest fractional remainder first, then lane order; at most one
+        # each per pass, so a pass that gave nothing still moves one task.
+        order = sorted(
+            (l for l in active if available[l] > alloc[l]),
+            key=lambda l: (-(quotas[l] - int(quotas[l])), lanes.index(l)),
+        )
+        for lane in order:
+            if remaining == 0:
+                break
+            if available[lane] > alloc[lane]:
+                alloc[lane] += 1
+                remaining -= 1
+                given += 1
+        if given == 0:
+            break
+    return alloc
+
+
+def promote_count(n, ratio):
+    """How many of `n` screened positions are promoted to the deep depth.
+
+    Ceiling of n * ratio (at least 1 when ratio > 0), so a small screen still
+    promotes one task. The tiny epsilon absorbs binary float noise (30 * 0.1).
+    """
+    if n <= 0 or ratio <= 0:
+        return 0
+    return max(1, min(n, int(math.ceil(n * ratio - 1e-9))))
+
+
+def select_promoted(tasks, ratio):
+    """The top `ratio` share of `tasks` by plan score (stable on ties)."""
+    k = promote_count(len(tasks), ratio)
+    if k == 0:
+        return []
+    ranked = sorted(range(len(tasks)), key=lambda i: (-tasks[i].get("score", float("-inf")), i))
+    chosen = {tasks[i]["key"] for i in ranked[:k]}
+    return [t for t in tasks if t["key"] in chosen]
+
+
+def lane_depths(lane, screen_depth, deep_depth):
+    """(stage-1 depth, promotion depth or None) for one lane.
+
+    Opening and endgame tasks go straight to `deep_depth`. The middlegame
+    lane is screened at `screen_depth` and promoted to `deep_depth`; with
+    `screen_depth == 0` (single depth mode) it also goes straight to deep.
+    """
+    if LANE_STAGE[lane] == "screen" and screen_depth and screen_depth > 0:
+        return screen_depth, deep_depth
+    return deep_depth, None
+
+
 
 
 def main(argv=None):
