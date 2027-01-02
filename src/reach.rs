@@ -150,3 +150,50 @@ pub fn log_score(log_r: f64, sharp: f64) -> f64 {
     }
 }
 
+/// `ln(e^a + e^b)` in log space; `-inf` is the additive zero and two very
+/// small terms never underflow.
+pub fn log_sum_exp(a: f64, b: f64) -> f64 {
+    if a == f64::NEG_INFINITY {
+        return b;
+    }
+    if b == f64::NEG_INFINITY {
+        return a;
+    }
+    let m = a.max(b);
+    m + ((a - m).exp() + (b - m).exp()).ln()
+}
+
+/// `ln R(s)` for every node reachable from `root_key` through kept edges.
+/// Paths merge with [`log_sum_exp`], so a deep node never underflows to 0 the
+/// way the linear `r_dag` product can. Nodes are visited in `(ply, key)` order
+/// (the DAG is layered ply by ply), which makes the sums deterministic.
+pub fn log_reach(dag: &ReachDag, root_key: u64) -> HashMap<u64, f64> {
+    let mut order: Vec<(u32, u64)> = dag.nodes.values().map(|n| (n.ply, n.key)).collect();
+    order.sort_unstable();
+    let mut log_r: HashMap<u64, f64> = HashMap::new();
+    log_r.insert(root_key, 0.0);
+    for (_, key) in order {
+        let Some(&lr) = log_r.get(&key) else {
+            continue;
+        };
+        let Some(node) = dag.nodes.get(&key) else {
+            continue;
+        };
+        if node.status != NodeStatus::Expanded {
+            continue;
+        }
+        for e in &node.edges {
+            if !e.q.is_finite() || e.q <= 0.0 {
+                continue;
+            }
+            let contribution = lr + e.q.ln();
+            let merged = match log_r.get(&e.key) {
+                Some(&cur) => log_sum_exp(cur, contribution),
+                None => contribution,
+            };
+            log_r.insert(e.key, merged);
+        }
+    }
+    log_r
+}
+
