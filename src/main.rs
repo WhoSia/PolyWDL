@@ -3,6 +3,7 @@
 //! Commands: `wdl`, `hash`, `stats`, `build-sample`, `build-book`,
 //! `seed-openings`, `plan-stockfish`, `coverage`.
 
+mod cli_adaptive;
 mod cli_audit;
 mod cli_audit_plan;
 mod cli_book;
@@ -59,6 +60,8 @@ USAGE:
         [--max-evals N] [--max-tasks N] [--tasks <TASKS.jsonl>] [--profile <NAME>]
         [build-book tuning flags]
     polywdl tiers [--json]
+    polywdl plan-adaptive <TASKS.jsonl|-> --stats <STATS.jsonl> -o <TODO.jsonl>
+        [--summary <OUT.json>] [--max-ply N] [--limit N]
     polywdl plan-lanes [<EVAL.jsonl>|-] [--out <PLAN.json>] [--summary <OUT.json>]
         [--mode doe|freq-novelty] [--freq <FREQ.jsonl>] [--alpha 0.5] [--lambda 1.0]
         [--depth 14] [--multipv 5] [--max-ply 50] [--endgame-pieces 12]
@@ -128,6 +131,7 @@ fn main() -> ExitCode {
         "book-stats" => cli_v08::cmd_book_stats(&args[1..]),
         "plan-doe" => cli_doe::cmd_plan_doe(&args[1..]),
         "plan-lanes" => cli_lanes::cmd_plan_lanes(&args[1..]),
+        "plan-adaptive" => cli_adaptive::cmd_plan_adaptive(&args[1..]),
         "tiers" => cli_doe::cmd_tiers(&args[1..]),
         "grid-audit" => cli_grid_audit::cmd_grid_audit(&args[1..]),
         "book-diff" => cli_book::cmd_book_diff(&args[1..]),
