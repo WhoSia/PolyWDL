@@ -11,6 +11,7 @@ mod cli_coverage;
 mod cli_doe;
 mod cli_grid_audit;
 mod cli_inspect;
+mod cli_lanes;
 mod cli_openings;
 mod cli_shards;
 mod cli_sources_json;
@@ -58,6 +59,12 @@ USAGE:
         [--max-evals N] [--max-tasks N] [--tasks <TASKS.jsonl>] [--profile <NAME>]
         [build-book tuning flags]
     polywdl tiers [--json]
+    polywdl plan-lanes [<EVAL.jsonl>|-] [--out <PLAN.json>] [--summary <OUT.json>]
+        [--mode doe|freq-novelty] [--freq <FREQ.jsonl>] [--alpha 0.5] [--lambda 1.0]
+        [--depth 14] [--multipv 5] [--max-ply 50] [--endgame-pieces 12]
+        [--endgame-max-ply 120] [--endgame-boost 2.0] [--gap-scale 1.0]
+        [--tunnel-anchors 8] [--tunnel-beam 2] [--tunnel-min-depth 0]
+        [--tunnel-max-steps 128] [--tunnel-max-tasks 0] [--max-tasks 500]
     polywdl book-diff OLD.bin NEW.bin [--json <OUT.json>]
     polywdl book-inspect BOOK.bin --fen <FEN> [--json <OUT.json>]
     polywdl check-evals <EVAL.jsonl> [--min-depth 14] [--json <OUT.json>]
@@ -120,6 +127,7 @@ fn main() -> ExitCode {
         "close" => cli_v08::cmd_close(&args[1..]),
         "book-stats" => cli_v08::cmd_book_stats(&args[1..]),
         "plan-doe" => cli_doe::cmd_plan_doe(&args[1..]),
+        "plan-lanes" => cli_lanes::cmd_plan_lanes(&args[1..]),
         "tiers" => cli_doe::cmd_tiers(&args[1..]),
         "grid-audit" => cli_grid_audit::cmd_grid_audit(&args[1..]),
         "book-diff" => cli_book::cmd_book_diff(&args[1..]),
