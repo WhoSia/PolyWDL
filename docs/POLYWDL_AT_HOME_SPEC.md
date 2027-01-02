@@ -231,3 +231,50 @@ writes `verified/`, `failed/` or `spot_checks/`.
   a settings toggle, not part of the MVP. The JSON carries
   `progress {open, claimed, submitted, verified}` over shards and `failed_records`, counted
   with `shard_claim.state()` so the numbers cannot drift from the lease rules.
+
+## 8. Pool options compared (why @home first)
+
+| | **PolyWDL@home v1 (this spec)** | **BOINC Central (BUDA)** | **Fishtest (Stockfish)** |
+|---|---|---|---|
+| Cost to us | $0 — GitHub Issues, PRs, Releases | $0 to the scientist (UC Berkeley runs the server); needs an accepted application: scientific or non-profit goal, open-source app, public non-sensitive data, published conclusions | we host it: server + MongoDB → real cost |
+| Work unit | 201–400-position shard, depth 14, one thread | batch of independent Docker jobs, minutes to a day, fleet is GPU-heavy | game batches (SPRT) through fastchess |
+| Worker | one script + the SF19 binary you already have | BOINC client + a Docker image (a Dockerfile whose `CMD` runs the app with `${ARGS}`) | `worker.py` builds SF from source and uploads PGN |
+| Validity | commit-reveal + exact 2 % re-evaluation | BOINC replication/quorum | server-side statistics across workers |
+| Fit | opening evaluation, live now | wave 2: wrap the worker as a Docker `CMD` and submit a batch zip; single-CPU jobs rarely use the GPU fleet, so expect slow pickup | reference only: task queue, heartbeat, reassignment |
+
+## 9. Implementation checklist for Claude (MVP)
+
+New files only; `src/` and existing scripts unchanged. Python stdlib + `chess` (already
+required by the runner). One commit = one file, ≤ 100 added lines, author `WhoSia`, no AI
+trailers, `main` direct.
+
+| # | File | Contract |
+|---|---|---|
+| 1 | `scripts/shard_claim.py` | `list [--json]` · `claim --handle H [--shard S]` · `todo --shard S -o FILE` · `bundle --shard S --handle H --evals FILE --engine PATH --hash MB`; importable `state(root, shard, now)` and `blocked(root, shard, handle)`. Writes the claim (24 h, `"x"`), todo rows `{key, fen, ply, multipv, min_depth}` from the manifest params, the three submission files, then runs `commit_submission.py commit`. Exit 3 when no shard is open. `.gitignore` gains `at_home/grid/work/` in its own one-line commit. |
+| 2 | `scripts/verify_submission.py` | CLI of §6: static checks, optional recheck, `--receipt`, `failed/` on mismatch. Caps first; never imports or executes anything from the submission. |
+| 3 | `scripts/render_leaderboard.py` | `--root at_home --out docs/LEADERBOARD.md --json docs/leaderboard.json [--now ISO]`; opt-in via `at_home/contributors.json`; byte-deterministic with `--now`. |
+| 4 | `scripts/run_worker.ps1`, `scripts/run_worker.sh` | Dry-run default, `-Run` / `--run` gate, pin verdict, command echoed; calls only items 1, `commit_submission.py`, `run_stockfish_todo.py`; threads 1 hard-coded; no network. |
+| 5 | `scripts/test_at_home.py` (pytest) | 2-shard fixture on a tiny pinned mock engine (`scripts/mock_uci_engine.py`): claim/TTL/terminal; todo rows; bundle hashes; PASS receipt fields; tampered value → mismatch + `failed/`; wrong pin, `threads 2`, short depth, missing/duplicate/illegal move → exit 1; other binary → exit 2; wrong nonce → reject; leaderboard order, opt-in, stale receipt, `--now` determinism. |
+| 6 | *(wave 2, optional)* `.github/workflows/verify-shard.yml` | `pull_request` on `at_home/grid/submissions/**` running static checks only — no engine, no secrets, no receipt. Add only if the token has `workflows` permission (`AGENTS.md`); the repo has no workflow today and "verified" means maintainer-verified. |
+| 7 | *(wave 2, optional)* Docker worker | `Dockerfile` whose `CMD` calls `run_worker.sh`; the BOINC (BUDA) route reuses it unchanged. |
+
+**Done means:** `python3 -m pytest -q scripts/test_at_home.py` green; existing tests
+untouched and passing; a synthetic E2E log `claim → run → bundle → verify (pass, fail,
+inconclusive) → leaderboard`, and one real contributor command shown.
+
+**Merge path (maintainer, unchanged production route):**
+
+```sh
+polywdl history-append -o eval_history.jsonl at_home/grid/submissions/s0001.alice.jsonl … --source at_home --sf-ver sf_19
+polywdl history-materialize eval_history.jsonl -o master.jsonl --consensus --depth-window 8 --max-lines 20 --report history_report.json
+polywdl build-book master.jsonl -o book.bin --profile adaptive --max-ply 50
+python3 scripts/audit_book.py book.bin --strict
+python3 scripts/check_classical_coverage.py book.bin --evals master.jsonl
+```
+
+Only shards with a valid receipt (spot-check passed, `strict_engine: true`) are appended; the
+book is published as a Release asset — never committed.
+
+**Out of scope for v1:** a server or bot; Docker/BOINC images; automatic PR upload (the
+contributor pushes and opens the PR with their own git credentials); GPU jobs; changes to
+the v0.6 `eval_shard_v1` grid; any weight, prior or temperature change.
