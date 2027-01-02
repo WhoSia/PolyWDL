@@ -327,3 +327,102 @@ fn ordered_children(
     kids
 }
 
+/// One beam descent from an anchor position (4-field FEN at `ply`).
+///
+/// Children are ordered capture first, then higher weight (the top PV), then
+/// lower move code; the beam keeps the `beam` lowest-material paths per depth.
+/// A position reaching `<= endgame_pieces` wins (`reached`, `path`); a missing
+/// or too-shallow record blocks the path (`tasks`, deepest blocked first).
+pub fn tunnel_from(
+    map: &EvalMap,
+    weight: &WeightConfig,
+    anchor_key: u64,
+    anchor_fen: &str,
+    anchor_ply: u32,
+    anchor_log_r: f64,
+    cfg: &TunnelConfig,
+) -> Tunnel {
+    let anchor_pieces = piece_count(anchor_fen);
+    let mut tunnel = Tunnel {
+        anchor_key,
+        anchor_ply,
+        anchor_pieces,
+        anchor_log_r,
+        reached: false,
+        path: Vec::new(),
+        tasks: Vec::new(),
+    };
+    let Ok(fen) = Fen::parse(anchor_fen) else {
+        return tunnel;
+    };
+    let anchor = TunnelStep {
+        key: anchor_key,
+        fen: anchor_fen.to_string(),
+        ply: anchor_ply,
+        pieces: anchor_pieces,
+        mv: None,
+        capture: false,
+        log_r: anchor_log_r,
+    };
+    let beam = cfg.beam.max(1);
+    let mut frontier: Vec<(Vec<TunnelStep>, Position)> =
+        vec![(vec![anchor], Position::from_fen(&fen))];
+    let mut blocked: Vec<(Vec<TunnelStep>, TaskReason)> = Vec::new();
+    let mut success: Option<Vec<TunnelStep>> = None;
+    for _ in 0..cfg.max_steps.max(1) {
+        let mut next: Vec<(Vec<TunnelStep>, Position)> = Vec::new();
+        for (steps, pos) in frontier.drain(..) {
+            let last = steps.last().expect("frontier paths are never empty");
+            if cfg.endgame_pieces > 0 && last.pieces <= cfg.endgame_pieces {
+                if success
+                    .as_ref()
+                    .is_none_or(|best| path_order(&steps, best) == Ordering::Less)
+                {
+                    success = Some(steps);
+                }
+                continue;
+            }
+            let Some(rec) = map.get(last.key) else {
+                blocked.push((steps, TaskReason::Missing));
+                continue;
+            };
+            if cfg.min_depth > 0 && rec.depth < cfg.min_depth {
+                blocked.push((steps, TaskReason::Shallow));
+                continue;
+            }
+            for kid in ordered_children(&pos, rec, weight, beam) {
+                let q = f64::from(kid.weight) / weight.quant_sum as f64;
+                let mut path = steps.clone();
+                path.push(TunnelStep {
+                    key: kid.child.zobrist(),
+                    fen: kid.child.to_fen_fields(),
+                    ply: last.ply + 1,
+                    pieces: kid.child.piece_count() as u32,
+                    mv: Some(kid.mv),
+                    capture: kid.capture,
+                    log_r: last.log_r + q.ln(),
+                });
+                next.push((path, kid.child));
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        next.sort_by(|a, b| path_order(&a.0, &b.0));
+        next.truncate(beam);
+        frontier = next;
+    }
+    match success {
+        Some(best) => {
+            tunnel.reached = true;
+            tunnel.path = best;
+        }
+        None => {
+            let (path, tasks) = blocked_result(blocked, frontier, beam);
+            tunnel.path = path;
+            tunnel.tasks = tasks;
+        }
+    }
+    tunnel
+}
+
