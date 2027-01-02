@@ -204,4 +204,3 @@ pub fn summary_json(plan: &LanePlan, cfg: &DoeConfig, lc: &LaneConfig) -> String
         body = summary_body(plan, cfg, lc)
     )
 }
-
