@@ -91,6 +91,10 @@ Ratios between moves above that scale are preserved up to rounding.
   only as wide as the seed and frequency sources.
 - Each candidate costs one child evaluation. Breadth is bounded by the
   candidate count, not by N.
+- The joined records carry every candidate, so a record can hold more PVs
+  than the default `--multipv 5`. The builder reads only the first `multipv`
+  PVs, so build with `--multipv` at least the largest candidate count (the
+  joiner prints it). Leaving the default in place would silently drop moves.
 - Not integrated with Q522 (`adaptive.rs`, `eval_history.jsonl`,
   `auto_frontier.lock`). The scripts here are standalone and are meant to be
   connected after that work lands.
@@ -104,3 +108,22 @@ Ratios between moves above that scale are preserved up to rounding.
 - `scripts/check_opening_coverage.py` with
   `tests/fixtures/classic_openings_checklist.json`: per-position presence and
   weight report for any `.bin`.
+
+## 9. Measurements (this branch)
+
+- Closed loop, mock engine (`scripts/mock_uci_engine.py ok`, no Stockfish on the
+  build machine): 27 parents, 100 child searches, 1 cache hit (the Two Knights
+  transposition), 0 failures. Joined max PVs 9, built with `--multipv 9`.
+  `check_opening_coverage.py` on that book: 34/34 checklist moves present, the
+  transposition pair ok. This checks the pipeline and the seed table, not
+  the engine values.
+- `laptop_deep50.bin` (the only real book available here): 7/34 checklist moves
+  present, 27 missing, transposition pair not in book. Missing: root `c4`, `Nf3`,
+  `g3`; all `e4` replies except `e5`; `Bc4`, `d4`, `Nc3`, `h3` after
+  `e4 e5 Nf3 Nc6`; the Italian, Two Knights, Scotch and Four Knights lines; the
+  Najdorf 6.Bg5 replies and the English Attack.
+- `w66` book: not in this environment, so not measured.
+- Real Stockfish values: not measured here. The value source is the cache; the
+  rest of this document assumes the single-PV values are close to the MultiPV
+  top line, which section 7 says needs a check.
+
