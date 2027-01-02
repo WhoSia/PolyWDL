@@ -72,3 +72,31 @@ def test_tree_expands_each_transposed_position_once():
 
 def test_max_ply_zero_gives_no_rows():
     assert seed.build_tree(args(max_ply=0)) == []
+
+
+def test_theory_covers_every_checklist_move():
+    """Each checklist expectation is a theory seed at its position (no engine needed)."""
+    import chess.polyglot as cp
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "tests", "fixtures", "classic_openings_checklist.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    theory = seed.theory_by_key()
+    for check in data["checks"]:
+        board = seed._board_from_san(check["prefix"]) if check["prefix"] else chess.Board()
+        seeds = theory.get(cp.zobrist_hash(board), [])
+        for san in check["expect"]:
+            assert san in seeds, (check["id"], san)
+
+
+def test_transposition_pair_is_seeded_from_both_parents():
+    import chess.polyglot as cp
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "tests", "fixtures", "classic_openings_checklist.json"),
+              encoding="utf-8") as f:
+        pair = json.load(f)["transpositions"][0]
+    theory = seed.theory_by_key()
+    for seq in (pair["a"], pair["b"]):
+        moves = seq.split()
+        parent = seed._board_from_san(" ".join(moves[:-1]))
+        assert moves[-1] in theory.get(cp.zobrist_hash(parent), []), seq
