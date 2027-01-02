@@ -264,3 +264,55 @@ class StateResumeTest(unittest.TestCase):
             self.assertEqual(af.ensure_state(af.load_state(path))["cycles"], 1)
 
 
+class ArgsTest(unittest.TestCase):
+    CFG = {"max_ply": 50, "endgame_pieces": 12, "endgame_max_ply": 120,
+           "endgame_boost": 2.0, "multipv": 5, "max_tasks": 3000,
+           "max_cycles": 0, "max_total_evals": 0, "freq": "gm.freq.jsonl",
+           "gap_scale": 1.0, "tunnel_anchors": 8, "tunnel_beam": 2,
+           "tunnel_min_depth": 0, "plan_max_tasks": 500}
+
+    def test_lanes_argv_shares_the_ply_rule_with_build_book(self):
+        lanes = af.lanes_argv("polywdl", "m.jsonl", "/w", self.CFG)
+        build = af.build_argv("polywdl", "m.jsonl", "b.bin", self.CFG)
+        self.assertEqual(lanes[1], "plan-lanes")
+        for flag in ("--max-ply", "--endgame-pieces", "--endgame-max-ply"):
+            self.assertEqual(lanes[lanes.index(flag) + 1], build[build.index(flag) + 1], flag)
+        self.assertEqual(lanes[lanes.index("--mode") + 1], "freq-novelty")
+        self.assertEqual(lanes[lanes.index("--freq") + 1], "gm.freq.jsonl")
+        self.assertEqual(lanes[lanes.index("--out") + 1], os.path.join("/w", "lanes.json"))
+        self.assertEqual(lanes[lanes.index("--summary") + 1], os.path.join("/w", "plan.summary.json"))
+
+    def test_make_todo_carries_lane_multipv_and_depth(self):
+        tasks = [{"key": "abc", "fen": "f", "ply": 3, "r": 0.5, "priority": 0.1, "score": -2.0}]
+        rows = af.make_todo(tasks, 3, 10)
+        self.assertEqual(rows, [{"key": "abc", "fen": "f", "ply": 3, "multipv": 3,
+                                 "min_depth": 10, "r_dag": 0.5, "priority": 0.1}])
+
+    def test_parse_args_defaults_both_policies(self):
+        base = ["--master", "m", "--freq", "f", "--work", "w", "--book", "b"]
+        legacy = af.parse_args(base)
+        self.assertEqual(legacy.policy, "legacy")
+        self.assertIsNone(legacy.build_every_new)
+        reach = af.parse_args(base + ["--policy", "reach-phase"])
+        self.assertEqual((reach.screen_depth, reach.deep_depth, reach.promote_ratio), (10, 16, 0.2))
+
+    def test_brief_plan_reads_both_schemas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lanes = os.path.join(tmp, "lanes.json")
+            with open(lanes, "w") as f:
+                json.dump({"summary": {}}, f)
+            p = os.path.join(tmp, "plan.summary.json")
+            with open(p, "w") as f:
+                json.dump({"summary": {"phase_counts": {"opening": 48, "middlegame": 25, "endgame": 21},
+                                       "lane_counts": {"opening": 23, "middlegame": 13, "endgame": 11},
+                                       "min_pieces": 11, "tunnels": {"anchors": 3, "reached": 3, "tasks": 0}}}, f)
+            text = af.brief_plan(p)
+            self.assertIn("opening=23 middlegame=13 endgame=11", text)
+            self.assertIn("phases: 48/25/21 min_pieces=11", text)
+            with open(p, "w") as f:
+                json.dump({"summary": {"evaluated": 44, "entries_emitted": 130, "unique_keys": 129,
+                                       "no_record_leaves": 85}}, f)
+            self.assertIn("plan-doe: evaluated=44", af.brief_plan(p))
+            self.assertEqual(af.brief_plan(os.path.join(tmp, "missing.json")), "")
+
+
