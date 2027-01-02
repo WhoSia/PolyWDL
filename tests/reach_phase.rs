@@ -615,3 +615,95 @@ fn tunnel_tasks_are_the_deepest_blocked_positions_and_respect_the_beam() {
     assert_ne!(t2.tasks[0].key, t2.tasks[1].key);
 }
 
+#[test]
+fn a_shallow_record_is_a_reevaluation_task_and_stops_the_tunnel() {
+    let rows = line_rows();
+    let map = chain_map_range(&rows, 25, 36, false, 10);
+    let anchor = &rows[25];
+    let cfg = TunnelConfig {
+        endgame_pieces: 12,
+        beam: 2,
+        max_steps: 64,
+        min_depth: 16,
+    };
+    let t = tunnel_from(
+        &map,
+        &WeightConfig::default(),
+        key_of(&anchor.fen),
+        &anchor.fen,
+        anchor.ply,
+        0.0,
+        &cfg,
+    );
+    assert!(!t.reached);
+    assert_eq!(t.tasks.len(), 1);
+    assert_eq!(t.tasks[0].reason, TaskReason::Shallow);
+    assert_eq!(t.tasks[0].key, key_of(&anchor.fen));
+    assert_eq!(t.path.len(), 1, "the path stops at the anchor itself");
+}
+
+#[test]
+fn plan_lanes_fills_all_three_lanes_and_counts_phases() {
+    let rows = line_rows();
+    let map = chain_map_range(&rows, 0, 46, true, 14);
+    let lc = LaneConfig {
+        tunnel_anchors: 3,
+        tunnel_beam: 2,
+        ..LaneConfig::default()
+    };
+    let plan = plan_lanes(&map, &doe_cfg(), &FreqTable::default(), &lc).unwrap();
+    let p = &plan.phase_counts;
+    assert!(p.opening > 0 && p.middlegame > 0 && p.endgame > 0, "{p:?}");
+    assert_eq!(p.total(), plan.nodes);
+    assert_eq!(plan.min_pieces, 11, "ply 47 follows the ply-46 capture");
+    assert_eq!(plan.max_ply_seen, 47);
+    assert!(!plan.opening.is_empty());
+    assert!(!plan.middlegame.is_empty());
+    assert!(!plan.endgame.is_empty());
+    assert!(plan.opening.iter().all(|t| t.ply <= OPENING_MAX_PLY));
+    assert!(plan
+        .middlegame
+        .iter()
+        .all(|t| t.ply > OPENING_MAX_PLY && t.pieces > 12));
+    assert!(plan.endgame.iter().any(|t| t.phase == Phase::Endgame));
+    assert!(plan
+        .opening
+        .windows(2)
+        .all(|w| w[0].priority >= w[1].priority));
+    assert!(plan.middlegame.windows(2).all(|w| w[0].score >= w[1].score));
+    assert_eq!(plan.anchors, 3);
+    assert_eq!(plan.tunnels.len(), 3);
+    assert!(plan.tunnels.iter().all(|t| t.reached));
+    assert_eq!(plan.tunnels_reached, 3);
+    assert!(plan
+        .endgame
+        .iter()
+        .all(|t| t.source == TaskSource::Frontier));
+}
+
+#[test]
+fn plan_lanes_routes_tunnel_tasks_to_the_endgame_lane() {
+    let rows = line_rows();
+    // The chain stops at ply 35 (13 pieces): no endgame node exists yet.
+    let map = chain_map_range(&rows, 0, 35, true, 14);
+    let lc = LaneConfig {
+        tunnel_anchors: 2,
+        tunnel_beam: 2,
+        ..LaneConfig::default()
+    };
+    let plan = plan_lanes(&map, &doe_cfg(), &FreqTable::default(), &lc).unwrap();
+    assert_eq!(plan.phase_counts.endgame, 0);
+    assert!(!plan.tunnels.is_empty());
+    assert!(plan
+        .tunnels
+        .iter()
+        .all(|t| !t.reached && !t.tasks.is_empty()));
+    assert!(plan.endgame.iter().any(|t| t.source == TaskSource::Tunnel));
+    let first = &plan.endgame[0];
+    assert_eq!(first.source, TaskSource::Tunnel);
+    assert!(first.anchor_key.is_some());
+    assert_eq!(first.ply, 36);
+    assert_eq!(plan.endgame.len(), 4, "two anchors, two tasks each");
+    assert_eq!(plan.tunnels_reached, 0);
+}
+
