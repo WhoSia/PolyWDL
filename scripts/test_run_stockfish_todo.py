@@ -172,6 +172,38 @@ class RetryTest(unittest.TestCase):
         self.assertIs(self.seen[-1], self.engines[1])
         self.assertEqual(len(self.records()), 1)
 
+    def test_exhausted_retries_skip_the_row_and_keep_going(self):
+        timeouts = [TimeoutError(f"t{i}") for i in range(3)]
+        code = self.run_fake([row(), BLACK], timeouts + [None], "--max-retries", "2")
+        self.assertEqual(code, 1)
+        self.assertEqual([r["fen"] for r in self.records()], [BLACK["fen"]])
+        self.assertEqual(len(self.engines), 4)  # initial + 2 retries + fresh engine
+        self.assertIs(self.seen[-1], self.engines[3])
+        self.assertIn(f"failed {row()['key']} after 2 retries: t2", self.stderr)
+        with open(self.out + ".engine.json") as f:
+            run = json.load(f)["runs"][-1]
+        self.assertEqual((run["written"], run["failed"]), (1, 1))
+
+    def test_zero_max_retries_does_not_retry(self):
+        code = self.run_fake([row()], [TimeoutError("boom")], "--max-retries", "0")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.seen), 1)
+        self.assertEqual(self.engines[0].closed, 1)
+        self.assertIn("after 0 retries: boom", self.stderr)
+
+    def test_value_error_does_not_restart_the_engine(self):
+        code = self.run_fake([row(), BLACK], [ValueError("key does not match FEN"), None])
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.engines), 1)
+        self.assertEqual({id(e) for e in self.seen}, {id(self.engines[0])})
+        self.assertEqual(len(self.records()), 1)
+        self.assertIn(f"failed {row()['key']}: key does not match FEN", self.stderr)
+
+    def test_backoff_doubles_and_negative_retries_are_rejected(self):
+        self.assertEqual([runner.retry_delay(n) for n in (1, 2, 3)], [1.0, 2.0, 4.0])
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            runner.parse_args([self.todo, "-o", self.out, "--max-retries", "-1"])
+
 
 if __name__ == "__main__":
     unittest.main()
