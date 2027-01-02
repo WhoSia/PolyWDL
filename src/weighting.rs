@@ -67,10 +67,52 @@ pub const MATE_CP: i32 = 10_000;
 /// Positive offset in the popularity prior `(f_i + eps)^beta`.
 pub const PRIOR_EPS: f64 = 1e-9;
 
+/// Score space of the softmax utility. `Linear` (default) is `u = 100 (W + D/2)`
+/// points; `Logit` is `ln(s / (1 - s))` with `s = W + D/2`, in nats. Both are
+/// monotone in cp, so they rank the candidates identically; only the spacing differs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScoreSpace {
+    #[default]
+    Linear,
+    Logit,
+}
+
+impl ScoreSpace {
+    pub fn parse(s: &str) -> Result<ScoreSpace, String> {
+        match s {
+            "linear" => Ok(ScoreSpace::Linear),
+            "logit" => Ok(ScoreSpace::Logit),
+            _ => Err(format!(
+                "unknown score space '{s}' (expected linear or logit)"
+            )),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ScoreSpace::Linear => "linear",
+            ScoreSpace::Logit => "logit",
+        }
+    }
+}
+
+/// Softmax utility of `cp` in the chosen score space.
+pub fn utility(cp: i32, material: u32, model: WdlModel, space: ScoreSpace) -> f64 {
+    match space {
+        ScoreSpace::Linear => expected_score_u(cp, material, model),
+        ScoreSpace::Logit => {
+            let s = (model.wdl_cp(cp, material).score()).clamp(1e-9, 1.0 - 1e-9);
+            (s / (1.0 - s)).ln()
+        }
+    }
+}
+
 /// Weighting configuration. `Default` is the v0.2 production build default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeightConfig {
     pub model: WdlModel,
+    /// Softmax score space; `Linear` keeps the production behaviour.
+    pub score_space: ScoreSpace,
     pub tau: f64,
     pub cutoff_delta_u: f64,
     pub cutoff_delta_cp: i32,
@@ -84,6 +126,7 @@ impl Default for WeightConfig {
     fn default() -> Self {
         Self {
             model: WdlModel::Sf19,
+            score_space: ScoreSpace::Linear,
             tau: DEFAULT_TAU,
             cutoff_delta_u: DEFAULT_CUTOFF_DELTA_U,
             cutoff_delta_cp: DEFAULT_CUTOFF_DELTA_CP,
@@ -206,7 +249,7 @@ pub fn assign_weights(
     }
     let us: Vec<f64> = candidates
         .iter()
-        .map(|c| expected_score_u(c.cp, material, cfg.model))
+        .map(|c| utility(c.cp, material, cfg.model, cfg.score_space))
         .collect();
 
     // Best move: highest u; ties broken by lower move code (deterministic).
@@ -653,5 +696,57 @@ mod ply_rule_tests {
             endgame_max_ply: 20,
         };
         assert_eq!(r.cap(4), 50);
+    }
+
+    use super::{assign_weights, utility, Candidate, ScoreSpace, WeightConfig};
+    use crate::wdl::WdlModel;
+
+    #[test]
+    fn score_space_defaults_to_linear_and_parses_both_names() {
+        assert_eq!(WeightConfig::default().score_space, ScoreSpace::Linear);
+        assert_eq!(ScoreSpace::parse("logit").unwrap(), ScoreSpace::Logit);
+        assert_eq!(ScoreSpace::parse("linear").unwrap().name(), "linear");
+        assert!(ScoreSpace::parse("probit").is_err());
+    }
+
+    #[test]
+    fn logit_and_linear_rank_candidates_identically() {
+        let cps = [-120, -40, 0, 15, 60, 300];
+        let m = 78;
+        let lin: Vec<f64> = cps
+            .iter()
+            .map(|&c| utility(c, m, WdlModel::Sf19, ScoreSpace::Linear))
+            .collect();
+        let logit: Vec<f64> = cps
+            .iter()
+            .map(|&c| utility(c, m, WdlModel::Sf19, ScoreSpace::Logit))
+            .collect();
+        for i in 1..cps.len() {
+            assert!(
+                lin[i] > lin[i - 1] && logit[i] > logit[i - 1],
+                "monotone at {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn logit_spacing_differs_from_linear_near_a_draw() {
+        // Near cp 0 the linear gap is about 2 points per 25 cp; logit gives a different scale.
+        let lin = utility(25, 78, WdlModel::Sf19, ScoreSpace::Linear)
+            - utility(0, 78, WdlModel::Sf19, ScoreSpace::Linear);
+        let logit = utility(25, 78, WdlModel::Sf19, ScoreSpace::Logit)
+            - utility(0, 78, WdlModel::Sf19, ScoreSpace::Logit);
+        assert!((lin - logit).abs() > 0.5, "lin {lin} logit {logit}");
+    }
+
+    #[test]
+    fn linear_weights_are_unchanged_by_the_new_field() {
+        let cands = [Candidate::new(1, 30), Candidate::new(2, 25)];
+        let base = assign_weights(78, &cands, &WeightConfig::default());
+        let cfg = WeightConfig {
+            score_space: ScoreSpace::Linear,
+            ..WeightConfig::default()
+        };
+        assert_eq!(assign_weights(78, &cands, &cfg), base);
     }
 }
