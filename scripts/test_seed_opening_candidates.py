@@ -125,14 +125,14 @@ def test_tablebase_win_keeps_the_fastest_losing_reply():
     assert seed.tablebase_best(small, fake_tb(payload)) == ["g1h2"]
 
 
-def test_tablebase_draw_keeps_all_draw_moves():
+def test_tablebase_draw_keeps_one_draw_move():
     small = chess.Board("8/8/8/4k3/8/8/4K3/6Q1 w - - 0 1")
     payload = {"category": "draw", "moves": [
         {"uci": "g1a7", "category": "draw"},
         {"uci": "g1b6", "category": "win"},
         {"uci": "g1c5", "category": "draw"},
     ]}
-    assert seed.tablebase_best(small, fake_tb(payload)) == ["g1a7", "g1c5"]
+    assert seed.tablebase_best(small, fake_tb(payload)) == ["g1a7"]  # one move, lowest uci
 
 
 def test_tablebase_loss_keeps_the_longest_defence():
