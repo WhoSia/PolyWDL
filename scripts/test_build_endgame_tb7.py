@@ -108,3 +108,31 @@ class Files(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SafetyLimits(unittest.TestCase):
+    KK = "8/8/8/8/8/8/8/K6k w - - 0 1"
+    KQK2 = "8/8/8/4k3/8/8/8/4K2Q b - - 0 1"
+
+    def test_min_pieces_skips_before_any_tablebase_call(self):
+        fake = Fake()
+        entries, skipped = tb.build([self.KK], {}, fake, min_pieces=3)
+        self.assertEqual((entries, skipped), ([], 1))
+        self.assertEqual(fake.calls, [])
+
+    def test_max_positions_caps_new_lookups_and_keeps_cache_hits(self):
+        fake = Fake()
+        cache = {}
+        entries, skipped = tb.build([KQK, self.KQK2], cache, fake, max_positions=1)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual((len(entries), skipped), (1, 1))
+        again, skipped2 = tb.build([KQK, self.KQK2], cache, fake, max_positions=0)
+        self.assertEqual(len(again), 1)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(skipped2, 1)
+
+    def test_cli_rejects_out_of_range_limits(self):
+        with self.assertRaises(SystemExit):
+            tb.main(["/dev/null", "--min-pieces", "1"])
+        with self.assertRaises(SystemExit):
+            tb.main(["/dev/null", "--max-positions", "-1"])
