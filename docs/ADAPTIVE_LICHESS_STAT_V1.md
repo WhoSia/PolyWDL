@@ -400,3 +400,17 @@ whatever its unit tests say.
 - **8-piece bridge solver**: capture-first child generation, tablebase lookup
   of the `<= 7` result, single-PV Stockfish verification.
 - **Optional practical blend** (`alpha`), behind a flag, never the default.
+
+## Default flow (recommended)
+
+Use `--consensus` as the standard materialization. It merges every pass of a
+position into one WDL input, so repeated evaluations are not overwritten.
+
+```
+polywdl history-append EVAL.jsonl --ledger LEDGER.jsonl --source laptop --sf-ver sf_19
+polywdl history-materialize LEDGER.jsonl --consensus -o master_consensus.jsonl --report consensus_report.json
+polywdl build-book master_consensus.jsonl --profile adaptive -o book.bin
+```
+
+Add `--freq data/masters_cache.jsonl --beta 0.5` to `build-book` when the
+Masters popularity prior is wanted. Without `--freq`, `--beta > 0` is rejected.
