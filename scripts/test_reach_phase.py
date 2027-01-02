@@ -316,3 +316,37 @@ class ArgsTest(unittest.TestCase):
             self.assertEqual(af.brief_plan(os.path.join(tmp, "missing.json")), "")
 
 
+def run_loop(binary, master, freq, work, book, extra):
+    """Run auto_frontier.py reach-phase against the mock engine."""
+    argv = [sys.executable, os.path.join(HERE, "auto_frontier.py"), "--policy", "reach-phase",
+            "--master", master, "--freq", freq, "--work", work, "--book", book,
+            "--bin", binary, "--stockfish", sys.executable, MOCK, "ok",
+            "--threads", "1", "--hash", "16"]
+    return subprocess.run(argv + extra, capture_output=True, text=True)
+
+
+@unittest.skipUnless(find_binary(), "polywdl binary not built (cargo build --release or POLYWDL_BIN)")
+class ReachPhaseEndToEndTest(unittest.TestCase):
+    """Three mock-engine cycles: all lanes fill, screen -> promote, bak, book."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="q495_reach_e2e_")
+        cls.master = os.path.join(cls.tmp, "master.jsonl")
+        write_seed(cls.master)
+        cls.seed_lines = af.count_lines(cls.master)
+        cls.freq = os.path.join(cls.tmp, "gm.freq.jsonl")
+        open(cls.freq, "w").close()
+        cls.work = os.path.join(cls.tmp, "work")
+        cls.book = os.path.join(cls.tmp, "book.bin")
+        cls.limit = 12
+        cls.proc = run_loop(find_binary(), cls.master, cls.freq, cls.work, cls.book,
+                            ["--limit", str(cls.limit), "--max-cycles", "3",
+                             "--tunnel-anchors", "3", "--tunnel-beam", "2"])
+        with open(os.path.join(cls.work, "state.json")) as f:
+            cls.state = json.load(f)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
