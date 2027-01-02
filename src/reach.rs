@@ -707,3 +707,41 @@ fn tunnels_from_anchors(
     (tunnels, tasks, reached, anchors.len())
 }
 
+/// Plan the three reach-phase lanes, the tunnels and the phase statistics.
+pub fn plan_lanes(
+    map: &EvalMap,
+    cfg: &DoeConfig,
+    freq: &FreqTable,
+    lc: &LaneConfig,
+) -> Result<LanePlan, String> {
+    cfg.validate()?;
+    let mut full = cfg.clone();
+    full.max_tasks = usize::MAX; // every pending frontier row; sliced per lane below
+    let (report, dag) = expand_with(map, &full, freq)?;
+    let log_r = log_reach(&dag, START_POSITION_KEY);
+    let (phase_counts, min_pieces, max_ply_seen) = phase_statistics(&dag, lc.endgame_pieces);
+    let (mut opening, mut middlegame, endgame_front) =
+        frontier_lanes(map, &dag, &report, &log_r, &cfg.weight, lc);
+    let (tunnels, tunnel_tasks, tunnels_reached, anchors) =
+        tunnels_from_anchors(map, &dag, &log_r, &cfg.weight, lc);
+    let mut endgame = tunnel_tasks;
+    endgame.extend(endgame_front);
+    opening.truncate(lc.max_tasks);
+    middlegame.truncate(lc.max_tasks);
+    endgame.truncate(lc.max_tasks);
+    Ok(LanePlan {
+        opening,
+        middlegame,
+        endgame,
+        tunnels,
+        phase_counts,
+        min_pieces,
+        max_ply_seen,
+        nodes: dag.nodes.len(),
+        evaluated: report.summary.evaluated,
+        pending_tasks: report.tasks.len(),
+        anchors,
+        tunnels_reached,
+    })
+}
+
