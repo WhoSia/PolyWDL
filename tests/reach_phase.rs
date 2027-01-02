@@ -29,9 +29,25 @@ const LINE_TSV: &str = include_str!("../fixtures/capture_line.tsv");
 /// SHA-256 of the default `build-book` output on the v0.2 fixture, recorded
 /// from the v0.9.5 code before the reach-phase work.
 const LEGACY_BOOK_SHA: &str = "d9630c0feac063b2cdc864b42f9c9a55bf9e4c9e7ad5a5814f03610ae053c809";
-/// SHA-256 of the default `plan-doe --max-tasks 50` plan and summary.
+/// SHA-256 of the default `plan-doe --max-tasks 50` plan and summary. The
+/// summary embeds the crate version, so its hash is taken with the version
+/// token masked (see `mask_version`); a release bump never breaks the guard.
 const LEGACY_PLAN_SHA: &str = "334afb2090fc89940cb93867ddb6f072d60e8d38e32397efd2da12b1bb040b90";
-const LEGACY_SUMMARY_SHA: &str = "3e3dcffbfffe029d17ea89d26c93de6d25a678b27e4d7e5638ee2d207ab14687";
+const LEGACY_SUMMARY_SHA: &str = "6f5f6645f6d2353d57cdc7fed9ed706ee1eca53c402a335431d13656dfc0e22b";
+
+/// Replace the value of the top-level `"version"` token with `x` so the
+/// summary hash pins everything except the crate version.
+fn mask_version(text: &str) -> String {
+    let needle = "\"version\": \"";
+    let Some(start) = text.find(needle) else {
+        return text.to_string();
+    };
+    let from = start + needle.len();
+    let Some(len) = text[from..].find('"') else {
+        return text.to_string();
+    };
+    format!("{}x{}", &text[..from], &text[from + len..])
+}
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("polywdl_{tag}_{}", std::process::id()));
@@ -109,7 +125,10 @@ fn legacy_plan_doe_plan_and_summary_hashes_are_unchanged() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("plan-doe: order=doe mode=doe"));
     assert_eq!(sha256_hex(&fs::read(&plan).unwrap()), LEGACY_PLAN_SHA);
-    assert_eq!(sha256_hex(&fs::read(&summary).unwrap()), LEGACY_SUMMARY_SHA);
+    let summary_text = fs::read_to_string(&summary).unwrap();
+    let masked = mask_version(&summary_text);
+    assert_ne!(masked, summary_text, "summary has no version token");
+    assert_eq!(sha256_hex(masked.as_bytes()), LEGACY_SUMMARY_SHA);
 }
 
 #[test]
