@@ -120,3 +120,27 @@ class AllocateBudgetTest(unittest.TestCase):
         self.assertEqual(alloc["endgame"], 0)
 
 
+class PromoteTest(unittest.TestCase):
+    def test_promote_count_is_the_ceiling_of_the_share(self):
+        self.assertEqual(af.promote_count(10, 0.2), 2)
+        self.assertEqual(af.promote_count(5, 0.2), 1)
+        self.assertEqual(af.promote_count(3, 0.2), 1)
+        self.assertEqual(af.promote_count(11, 0.2), 3)
+        self.assertEqual(af.promote_count(30, 0.1), 3)
+        self.assertEqual(af.promote_count(1, 0.2), 1)
+        self.assertEqual(af.promote_count(5, 1.0), 5)
+        self.assertEqual(af.promote_count(0, 0.2), 0)
+        self.assertEqual(af.promote_count(5, 0.0), 0)
+
+    def test_select_promoted_takes_the_top_scores_and_keeps_task_order(self):
+        tasks = [{"key": f"k{i}", "score": s} for i, s in enumerate([-3.0, -1.0, -2.0, -0.5, -4.0])]
+        chosen = af.select_promoted(tasks, 0.4)  # ceil(2.0) = 2: k3 (-0.5) and k1 (-1.0)
+        self.assertEqual([t["key"] for t in chosen], ["k1", "k3"])
+        self.assertEqual(af.select_promoted(tasks, 0.0), [])
+        self.assertEqual(len(af.select_promoted(tasks, 1.0)), 5)
+
+    def test_ties_keep_the_earlier_task(self):
+        tasks = [{"key": "a", "score": -1.0}, {"key": "b", "score": -1.0}, {"key": "c", "score": -1.0}]
+        self.assertEqual([t["key"] for t in af.select_promoted(tasks, 0.4)], ["a", "b"])
+
+
