@@ -7,10 +7,12 @@ The fixture has two shards of five positions and a shell wrapper around the mock
 
 import contextlib
 import datetime
+import hashlib
 import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -138,6 +140,60 @@ class ClaimTest(Fixture):
         self.assertEqual(len(rows), 5)
         self.assertEqual({(r["multipv"], r["min_depth"]) for r in rows}, {(2, 4)})
         self.assertEqual(set(rows[0]), {"key", "fen", "ply", "multipv", "min_depth"})
+
+
+class Submitted(Fixture):
+    """Runs the real path: claim, todo, runner, bundle, reveal."""
+
+    def submit(self, sid="s0001", who="alice"):
+        self.assertEqual(self.cli("claim", "--handle", who, "--shard", sid)[0], 0)
+        todo = os.path.join(self.base, f"{sid}.{who}.todo.jsonl")
+        self.cli("todo", "--shard", sid, "-o", todo)
+        out = os.path.join(self.base, f"{sid}.{who}.jsonl")
+        run = [sys.executable, os.path.join(HERE, "run_stockfish_todo.py"), todo, "-o", out,
+               "--engine", self.engine, "--threads", "1", "--hash", "64", "--limit", "0"]
+        subprocess.run(run, check=True, capture_output=True)
+        self.assertEqual(self.cli("bundle", "--shard", sid, "--handle", who, "--evals", out,
+                                  "--engine", self.engine, "--hash", "64")[0], 0)
+        subprocess.run([sys.executable, os.path.join(HERE, "commit_submission.py"), "reveal",
+                        os.path.join(self.root, "grid", "submissions", f"{sid}.{who}.jsonl"),
+                        "--root", self.root], check=True, capture_output=True)
+        return f"{sid}.{who}"
+
+    def path(self, stem, suffix):
+        return os.path.join(self.root, "grid", *suffix.split("/"), stem + ".json")
+
+    def verify(self, stem, *extra):
+        sub = os.path.join(self.root, "grid", "submissions", stem + ".jsonl")
+        cmd = [sys.executable, os.path.join(HERE, "verify_submission.py"), sub, "--root", self.root]
+        return subprocess.run([*cmd, *extra], capture_output=True, text=True)
+
+    def rewrite(self, stem, change):
+        """Edit the records, then make commit, reveal and meta agree, as a forger would."""
+        sub = os.path.join(self.root, "grid", "submissions", stem + ".jsonl")
+        with open(sub, encoding="utf-8") as f:
+            recs = [json.loads(line) for line in f if line.strip()]
+        recs = change(recs)
+        with open(sub, "w", encoding="utf-8", newline="\n") as f:
+            for rec in recs:
+                f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+        with open(sub, "rb") as f:
+            raw = f.read()
+        nonce = "a" * 64
+        with open(self.path(stem, "reveals").replace(".json", ".nonce"), "w", encoding="utf-8") as f:
+            f.write(nonce + "\n")
+        commit = grid.read_json(self.path(stem, "commits"))
+        commit["commitment"] = hashlib.sha256(nonce.encode() + b"\n" + raw).hexdigest()
+        self.write_json(f"grid/commits/{stem}.json", commit)
+        self.edit_meta(stem, lambda m: m.update(
+            jsonl={"name": stem + ".jsonl", "sha256": hashlib.sha256(raw).hexdigest(),
+                   "bytes": len(raw), "lines": len(recs)}))
+        self.edit_meta(stem, lambda m: m["commit"].update(commitment=commit["commitment"]))
+
+    def edit_meta(self, stem, change):
+        meta = grid.read_json(self.path(stem, "submissions").replace(".json", ".meta.json"))
+        change(meta)
+        self.write_json(f"grid/submissions/{stem}.meta.json", meta)
 
 
 if __name__ == "__main__":
