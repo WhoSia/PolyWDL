@@ -64,3 +64,35 @@ For a pending (unevaluated) task the gap of its **parent** — the evaluated
 position whose kept move created it — is used: the decision that produced the
 child was sharp or forced.
 
+### Phases
+
+`Phase::classify(ply, pieces, endgame_pieces)` checks material first, then ply:
+
+| Phase | Rule |
+|---|---|
+| `endgame` | `pieces <= endgame_pieces` (default 12) |
+| `opening` | otherwise, `ply <= 24` |
+| `middlegame` | otherwise |
+
+The summary counts every unique DAG node by phase (`phase_counts`), and
+reports `min_pieces` and `max_ply_seen`.
+
+### Endgame tunnel
+
+The tunnel is a beam descent from a high-reach **anchor** — an evaluated
+middlegame node (`ply > 24`, `pieces > endgame_pieces`), highest `log_r`
+first:
+
+1. Children of a node are the kept weighted moves, ordered **capture first**
+   (the move lowers the piece count), then higher weight (the top PV), then
+   lower move code.
+2. The beam keeps the `--tunnel-beam` lowest-material paths of each ply.
+3. A path reaching `pieces <= endgame_pieces` wins: `reached: true`, and
+   `path` is that FEN chain.
+4. A position **not in the master** stops its path. A position whose record is
+   shallower than `--tunnel-min-depth` also stops (reason `shallow`: a
+   re-evaluation candidate). The deepest blocked positions, at most `beam`,
+   become the tunnel `tasks`.
+5. Positions already in the master are walked through (`in_master`), never
+   re-tasked unless shallow.
+
