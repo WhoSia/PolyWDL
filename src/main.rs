@@ -31,6 +31,7 @@ use polywdl::build::{build_book_from_jsonl, manifest_json, write_manifest, Build
 use polywdl::eval::build_book_from_jsonl as build_sample_from_jsonl;
 use polywdl::fen::Fen;
 use polywdl::polyglot::{is_castling_encoding, move_promotion, move_to_uci};
+use polywdl::popularity;
 use polywdl::profile::BookProfile;
 use polywdl::sidecar::{sidecar_json, sidecar_path};
 use polywdl::wdl::WdlModel;
@@ -535,6 +536,9 @@ fn parse_build_flag(
         "--cutoff-u" => cfg.weight.cutoff_delta_u = parse_opt(args, i, "--cutoff-u")?,
         "--cutoff-cp" => cfg.weight.cutoff_delta_cp = parse_opt(args, i, "--cutoff-cp")?,
         "--beta" => cfg.weight.beta = parse_opt(args, i, "--beta")?,
+        "--freq" => {
+            cfg.popularity = Some(popularity::Popularity::load(next_arg(args, i)?)?);
+        }
         "--quant-sum" => cfg.weight.quant_sum = parse_opt(args, i, "--quant-sum")?,
         "--top-k" => cfg.weight.top_k = Some(parse_opt(args, i, "--top-k")?),
         "--multipv" => cfg.multipv = parse_opt(args, i, "--multipv")?,

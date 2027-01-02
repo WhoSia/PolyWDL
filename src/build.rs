@@ -116,6 +116,8 @@ pub struct BuildConfig {
     pub min_pieces: u32,
     /// Name of the `--profile` preset that seeded the tuning, if any.
     pub profile: Option<String>,
+    /// Masters popularity per move (`--freq`); required when `weight.beta > 0`.
+    pub popularity: Option<crate::popularity::Popularity>,
 }
 
 impl Default for BuildConfig {
@@ -131,6 +133,7 @@ impl Default for BuildConfig {
             min_material: 0,
             min_pieces: 0,
             profile: None,
+            popularity: None,
         }
     }
 }
@@ -153,6 +156,9 @@ impl BuildConfig {
         }
         if self.min_knodes < 0 {
             return Err(format!("min_knodes must be >= 0 (got {})", self.min_knodes));
+        }
+        if self.weight.beta > 0.0 && self.popularity.is_none() {
+            return Err("beta > 0 needs --freq <masters_cache.jsonl> (Masters popularity)".into());
         }
         Ok(())
     }
@@ -318,7 +324,9 @@ fn ingest_line(
         if candidates.iter().any(|c| c.mv == mv) {
             continue; // duplicate PV first move
         }
-        candidates.push(Candidate::new(mv, cp));
+        let mut candidate = Candidate::new(mv, cp);
+        candidate.popularity = cfg.popularity.as_ref().map_or(0.0, |p| p.share(key, first));
+        candidates.push(candidate);
     }
     if candidates.is_empty() {
         report.positions_without_candidates += 1;
@@ -984,5 +992,63 @@ mod tests {
         assert_eq!(build(0, None), 7);
         assert_eq!(build(0, Some(2)), 2);
         assert_eq!(pv_limit(0), usize::MAX);
+    }
+
+    /// Two near-equal PVs in the start position, plus one move the masters cache lacks.
+    const POPULARITY_INPUT: &str = r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","evals":[{"pvs":[{"line":"e2e4","cp":30},{"line":"d2d4","cp":25},{"line":"g1f3","cp":20}],"knodes":1000,"depth":20}]}"#;
+    const MASTERS: &str = r#"{"key":"463b96181691fc9c","moves":[{"uci":"d2d4","white":90,"draws":0,"black":0},{"uci":"e2e4","white":10,"draws":0,"black":0}]}"#;
+
+    fn weights_for(cfg: &BuildConfig) -> Vec<(u16, u16)> {
+        let mut out = Vec::new();
+        build_book_from_jsonl(POPULARITY_INPUT.as_bytes(), &mut out, cfg).unwrap();
+        let entries = crate::book::read_book_bytes(&out).unwrap();
+        let pos = crate::movegen::Position::start();
+        let mv = |uci: &str| pos.encode_polyglot(pos.legal_move_from_uci(uci).unwrap());
+        [mv("e2e4"), mv("d2d4"), mv("g1f3")]
+            .into_iter()
+            .map(|m| {
+                (
+                    m,
+                    entries.iter().find(|e| e.mv == m).map_or(0, |e| e.weight),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn masters_prior_flips_a_near_tie_toward_the_popular_move() {
+        let plain = BuildConfig::default();
+        let w0 = weights_for(&plain);
+        // Without beta the higher-cp move e2e4 is the heavier one.
+        assert!(w0[0].1 > w0[1].1, "{w0:?}");
+
+        let mut cfg = BuildConfig::default();
+        cfg.weight.beta = 0.5;
+        cfg.popularity =
+            Some(crate::popularity::Popularity::from_reader(MASTERS.as_bytes()).unwrap());
+        let w1 = weights_for(&cfg);
+        // Masters plays d2d4 90 % of the time, so d2d4 now outweighs e2e4.
+        assert!(w1[1].1 > w1[0].1, "{w1:?}");
+        let total: u32 = w1.iter().map(|w| w.1 as u32).sum();
+        assert_eq!(total, 65_000);
+    }
+
+    #[test]
+    fn a_move_unknown_to_masters_keeps_a_weight_of_at_least_one() {
+        let mut cfg = BuildConfig::default();
+        cfg.weight.beta = 0.5;
+        cfg.popularity =
+            Some(crate::popularity::Popularity::from_reader(MASTERS.as_bytes()).unwrap());
+        let w1 = weights_for(&cfg);
+        assert!(w1[2].1 >= 1, "{w1:?}");
+    }
+
+    #[test]
+    fn beta_without_a_frequency_table_is_rejected() {
+        let mut cfg = BuildConfig::default();
+        cfg.weight.beta = 0.5;
+        assert!(cfg.validate().is_err());
+        cfg.popularity = Some(crate::popularity::Popularity::default());
+        assert!(cfg.validate().is_ok());
     }
 }
